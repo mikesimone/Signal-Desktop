@@ -883,6 +883,16 @@ export function createWebServer({
       );
       return;
     }
+    if (req.method === 'GET' && route === 'api/messageInfo') {
+      sendJson(
+        res,
+        200,
+        await bridge.call('messages.getDetails', {
+          messageId: url.searchParams.get('messageId'),
+        })
+      );
+      return;
+    }
     if (req.method === 'GET' && route === 'api/editHistory') {
       sendJson(
         res,

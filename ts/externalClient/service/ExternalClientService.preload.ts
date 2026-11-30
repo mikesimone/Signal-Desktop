@@ -92,6 +92,9 @@ import type {
   MessageDTO,
   MessagesGetEditHistoryParamsType,
   MessagesGetEditHistoryResultType,
+  MessagesGetDetailsParamsType,
+  MessagesGetDetailsResultType,
+  MessageRecipientStatusType,
   MessagesGetParamsType,
   MessagesListParamsType,
   MessagesListResultType,
@@ -258,6 +261,43 @@ async function getEditHistory({
   return { ok: true, value };
 }
 
+// Fork addition (decision F67): the message "Info" Signal shows.
+async function getMessageDetails({
+  messageId,
+}: MessagesGetDetailsParamsType): Promise<ServiceResultType> {
+  if (!window.ConversationController.isInitialFetchComplete()) {
+    return notReady;
+  }
+  const message = await loadMessage(messageId);
+  if (!message || !getListedConversation(message.conversationId)) {
+    return notFound;
+  }
+  const controller = window.ConversationController;
+  const ourConversationId = controller.getOurConversationId();
+  const incoming = message.type === 'incoming';
+  const sendStates = message.sendStateByConversationId ?? {};
+  const ids = Object.keys(sendStates);
+  const others = ids.filter(id => id !== ourConversationId);
+  const recipientIds = incoming ? [] : others.length > 0 ? others : ids;
+  const value: MessagesGetDetailsResultType = {
+    direction: incoming ? 'incoming' : 'outgoing',
+    sentAt: message.sent_at,
+    receivedAt: incoming ? (message.received_at_ms ?? null) : null,
+    recipients: recipientIds.map(id => {
+      const state = sendStates[id];
+      return {
+        conversationId: id,
+        title: controller.get(id)?.getTitle() ?? null,
+        status: (
+          state?.status ?? 'Pending'
+        ).toLowerCase() as MessageRecipientStatusType,
+        updatedAt: state?.updatedAt ?? null,
+      };
+    }),
+  };
+  return { ok: true, value };
+}
+
 async function dispatch(
   method: ServiceMethodType,
   rawParams: unknown
@@ -287,6 +327,10 @@ async function dispatch(
     case Method.MessagesGetEditHistory: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
       return params.success ? getEditHistory(params.data) : invalid;
+    }
+    case Method.MessagesGetDetails: {
+      const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
+      return params.success ? getMessageDetails(params.data) : invalid;
     }
     case Method.GifsSearch: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);

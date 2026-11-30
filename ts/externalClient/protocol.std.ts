@@ -185,6 +185,7 @@ export const Method = {
   SafetyNumbersAccept: 'safetyNumbers.accept',
   ContactsSync: 'contacts.sync',
   MessagesGetEditHistory: 'messages.getEditHistory',
+  MessagesGetDetails: 'messages.getDetails',
   GifsSearch: 'gifs.search',
   GifsRead: 'gifs.read',
 } as const;
@@ -248,6 +249,7 @@ export const SERVICE_METHOD_CAPABILITIES = {
   [Method.SafetyNumbersAccept]: Capability.IdentityManage,
   [Method.ContactsSync]: Capability.SettingsManage,
   [Method.MessagesGetEditHistory]: Capability.MessagesRead,
+  [Method.MessagesGetDetails]: Capability.MessagesRead,
   // Part of sending, as Signal's GIF picker is part of its composer.
   [Method.GifsSearch]: Capability.MessagesSend,
   [Method.GifsRead]: Capability.MessagesSend,
@@ -485,6 +487,35 @@ export type EditVersionDTO = Readonly<{
 }>;
 export type MessagesGetEditHistoryResultType = Readonly<{
   versions: ReadonlyArray<EditVersionDTO>;
+}>;
+
+// Fork addition (decision F67): Signal's message "Info": when it was sent
+// and received, and each recipient's delivery state.
+export const messagesGetDetailsParamsSchema = z
+  .object({ messageId: messageIdSchema })
+  .strict();
+export type MessagesGetDetailsParamsType = z.infer<
+  typeof messagesGetDetailsParamsSchema
+>;
+export type MessageRecipientStatusType =
+  | 'pending'
+  | 'sent'
+  | 'delivered'
+  | 'read'
+  | 'viewed'
+  | 'failed'
+  | 'skipped';
+export type MessageRecipientDTO = Readonly<{
+  conversationId: string;
+  title: string | null;
+  status: MessageRecipientStatusType;
+  updatedAt: number | null;
+}>;
+export type MessagesGetDetailsResultType = Readonly<{
+  direction: 'incoming' | 'outgoing';
+  sentAt: number;
+  receivedAt: number | null;
+  recipients: ReadonlyArray<MessageRecipientDTO>;
 }>;
 
 // Fork addition (decision F23): where the message a reply quotes is. In
@@ -1828,6 +1859,7 @@ export const SERVICE_PARAM_SCHEMAS = {
   [Method.SafetyNumbersAccept]: safetyNumbersAcceptParamsSchema,
   [Method.ContactsSync]: contactsSyncParamsSchema,
   [Method.MessagesGetEditHistory]: messagesGetEditHistoryParamsSchema,
+  [Method.MessagesGetDetails]: messagesGetDetailsParamsSchema,
   [Method.GifsSearch]: gifsSearchParamsSchema,
   [Method.GifsRead]: gifsReadParamsSchema,
 } as const satisfies Record<ServiceMethodType, z.ZodType>;

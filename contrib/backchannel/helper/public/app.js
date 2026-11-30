@@ -146,6 +146,7 @@ function el(tag, className, text) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  info: 'M12 21.5a9.5 9.5 0 1 1 0-19 9.5 9.5 0 0 1 0 19M12 11v6M12 7.5h.01',
   react:
     'M12 21.5a9.5 9.5 0 1 1 9.5-9.5M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01M19 15v6M16 18h6',
   reply: 'M10 5 4 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
@@ -6262,6 +6263,12 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-11-30',
+    [
+      "Message info: pick Info in any message's menu to see when it was sent and received, and who it was delivered to and read by.",
+    ],
+  ],
+  [
     '2026-11-24',
     [
       'A formatting bar over the message box: bold, italic, strikethrough, monospace, spoiler, bullets and numbered lists. With nothing selected, a button sets the style for what you type next.',
@@ -7861,6 +7868,7 @@ function openMoreMenu(m, anchor) {
       deleteAttachmentsOnly(m)
     );
   }
+  add('info', 'Info', () => openMessageInfo(m));
   add('trash', 'Delete for me', () => deleteMessage(m, false));
   if (m.canDeleteForEveryone) {
     add('trash', 'Delete for everyone', () => deleteMessage(m, true));
@@ -11959,6 +11967,94 @@ function closeEditHistory() {
 $('edit-history-close').append(icon('close'));
 $('edit-history-close').addEventListener('click', closeEditHistory);
 
+// --- message info (decision F67) ----------------------------------------------
+
+const RECIPIENT_STATUS_ORDER = [
+  'read',
+  'viewed',
+  'delivered',
+  'sent',
+  'pending',
+  'failed',
+  'skipped',
+];
+const RECIPIENT_STATUS_TEXT = {
+  read: 'Read by',
+  viewed: 'Viewed by',
+  delivered: 'Delivered to',
+  sent: 'Sent to',
+  pending: 'Sending to',
+  failed: 'Not sent to',
+  skipped: 'Skipped',
+};
+
+function fullTime(ms) {
+  return new Date(ms).toLocaleString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+async function openMessageInfo(m) {
+  const body = $('message-info-body');
+  body.replaceChildren(el('p', 'setting-note', 'Loading…'));
+  $('message-info').hidden = false;
+  let info;
+  try {
+    info = await api(
+      `api/messageInfo?${new URLSearchParams({ messageId: m.id })}`
+    );
+  } catch (error) {
+    body.replaceChildren(
+      el(
+        'p',
+        'setting-note',
+        `Couldn't load the message info (${error.code ?? error.message}).`
+      )
+    );
+    return;
+  }
+  const rows = [el('div', 'sub', `Sent ${fullTime(info.sentAt)}`)];
+  if (info.receivedAt != null) {
+    rows.push(el('div', 'sub', `Received ${fullTime(info.receivedAt)}`));
+  }
+  if (m.author?.title && info.direction === 'incoming') {
+    rows.push(el('div', 'sub', `From ${m.author.title}`));
+  }
+  const head = el('div', 'edit-version');
+  head.append(...rows);
+  const sections = [head];
+  for (const status of RECIPIENT_STATUS_ORDER) {
+    const people = info.recipients.filter(r => r.status === status);
+    if (people.length === 0) {
+      continue;
+    }
+    const section = el('div', 'edit-version');
+    section.append(el('div', 'info-status', RECIPIENT_STATUS_TEXT[status]));
+    for (const r of people) {
+      const row = el('div', 'sub', r.title ?? 'Unknown');
+      if (r.updatedAt) {
+        row.append(` · ${formatTime(r.updatedAt)}`);
+      }
+      section.append(row);
+    }
+    sections.push(section);
+  }
+  body.replaceChildren(...sections);
+}
+
+function closeMessageInfo() {
+  $('message-info').hidden = true;
+}
+
+$('message-info-close').append(icon('close'));
+$('message-info-close').addEventListener('click', closeMessageInfo);
+
 function closePollVotes() {
   pollVotesFor = null;
   $('poll-votes').hidden = true;
@@ -12469,6 +12565,7 @@ document.addEventListener('keydown', e => {
       closePollCompose();
       closePollVotes();
       closeEditHistory();
+      closeMessageInfo();
       closeSettings();
       closeDetails();
     }

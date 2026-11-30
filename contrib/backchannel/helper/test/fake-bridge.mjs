@@ -733,6 +733,15 @@ export class FakeBridge {
         this.#reply(session, id, { message: found });
         return;
       }
+      case 'messages.getDetails': {
+        const found = this.messageDetails?.get(params.messageId);
+        if (!found) {
+          this.#error(session, id, 'NOT_FOUND', null);
+          return;
+        }
+        this.#reply(session, id, found);
+        return;
+      }
       case 'messages.getEditHistory':
         this.#reply(session, id, {
           versions: this.editHistory?.get(params.messageId) ?? [],

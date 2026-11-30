@@ -4517,3 +4517,9 @@ button.transcript.pending {
 .format-toolbar[hidden] {
   display: none;
 }
+
+/* Message info (decision F67) */
+.info-status {
+  font-weight: 600;
+  margin-bottom: 4px;
+}

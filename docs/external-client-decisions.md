@@ -1472,3 +1472,18 @@ DECISION (Mike, 2026-11-24, feature requests for Web and Android):
   italic, strikethrough, monospace and spoiler, so underline can't be sent.
 
 WHY: Mike's requests of 2026-11-24.
+
+## F67. Parity: message info
+
+- New bridge method `messages.getDetails` {messageId} (messages.read, no
+  new Allow): direction, sentAt, receivedAt (incoming), and each
+  recipient's status (pending, sent, delivered, read, viewed, failed,
+  skipped) with when it changed, from the message's
+  sendStateByConversationId, as Signal's Message details shows.
+- Helper route `api/messageInfo`; the page adds Info to every message's
+  menu and shows the states grouped Read by, Delivered to, Sent to, and so
+  on. Signal's per-recipient error text and sealed-sender marks are left
+  out.
+
+WHY: the weekly parity check (2026-11-30) found no new upstream features;
+Message details was the next PARITY.md gap.

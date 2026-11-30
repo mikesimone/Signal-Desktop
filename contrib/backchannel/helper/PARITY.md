@@ -9,7 +9,7 @@ Status: **done**, **partial**, **missing**, or **different** (on purpose).
 A weekly check compares new Signal releases against this list and adds
 what they bring.
 
-Last reviewed: 2026-11-23, against Signal 8.39.0-alpha.1 in fork main. New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
+Last reviewed: 2026-11-30, against Signal 8.39.0-alpha.1 in fork main (no upstream commits since 2026-11-19). New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
 
 ## Chat list
 
@@ -54,7 +54,7 @@ Last reviewed: 2026-11-23, against Signal 8.39.0-alpha.1 in fork main. New since
 | View-once media                                          | missing   |                                                      |
 | Contact cards (view)                                     | done      | F41: numbers, emails, addresses, Message             |
 | Payments, gift badges                                    | missing   |                                                      |
-| Message details (per-recipient delivery)                 | missing   |                                                      |
+| Message details (per-recipient delivery)                 | done      | F67: Info in the message menu                        |
 | Edit history                                             | done      | F39                                                  |
 | Chat header: details, members, safety number             | partial   | F16: details and members; safety number missing      |
 | Contact card from a group member's photo or name         | done      | F23: About and Message                               |

@@ -624,6 +624,23 @@ describe('backchannel helper', () => {
     assert.deepEqual(JSON.parse(res.text).versions, versions);
   });
 
+  it('serves message info (F67)', async () => {
+    const info = {
+      direction: 'outgoing',
+      sentAt: 5,
+      receivedAt: null,
+      recipients: [
+        { conversationId: 'c-2', title: 'Ann', status: 'read', updatedAt: 9 },
+      ],
+    };
+    bridge.messageDetails = new Map([['m-1', info]]);
+    const res = await http(port, {
+      path: `/${helper.token}/api/messageInfo?messageId=m-1`,
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.text), info);
+  });
+
   it('imports contacts and sets which photo a chat shows', async () => {
     const before = bridge.contactSyncs ?? 0;
     const sync = await http(port, {
