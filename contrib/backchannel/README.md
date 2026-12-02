@@ -45,6 +45,9 @@ Backchannel does. Each new one is added here when it ships.
 - **Remind me** about any message: in an hour, tonight, tomorrow or a
   time you pick. Opens the chat at that message.
 - **Keyword alerts** that get through a muted chat.
+- **Read aloud.** The speaker button next to React reads a message out loud
+  with your computer's own voice (spoilers stay hidden). Handy when your
+  eyes are busy.
 - **Translate** a message in your browser, on your computer only (Chrome).
 - **Immich.** Attach photos and videos straight from your own Immich
   server: recent, albums and smart search. The API key stays on your

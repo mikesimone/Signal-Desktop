@@ -1487,3 +1487,15 @@ WHY: Mike's requests of 2026-11-24.
 
 WHY: the weekly parity check (2026-11-30) found no new upstream features;
 Message details was the next PARITY.md gap.
+
+## F68. Fork addition: read aloud
+
+- A speaker button in each message's hover actions, after React and Reply,
+  reads the message with the browser's speechSynthesis and the system's
+  default voice: "<sender> said: <text>", including any voice-note
+  transcript. Spoiler ranges are read as "spoiler". Clicking again stops.
+  With no voice installed it says to add one in the system's speech
+  settings (a web page can't install one). Page only; no bridge change.
+
+WHY: Mike's request of 2026-12-02 (both apps), for when his eyes are busy,
+such as while driving.

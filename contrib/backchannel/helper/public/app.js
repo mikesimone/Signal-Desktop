@@ -146,6 +146,8 @@ function el(tag, className, text) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
+  speak:
+    'M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11',
   info: 'M12 21.5a9.5 9.5 0 1 1 0-19 9.5 9.5 0 0 1 0 19M12 11v6M12 7.5h.01',
   react:
     'M12 21.5a9.5 9.5 0 1 1 9.5-9.5M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01M19 15v6M16 18h6',
@@ -1831,10 +1833,84 @@ function renderActions(m) {
   if (canReplyTo(m)) {
     actions.append(actionButton('reply', 'Reply', () => startReply(m)));
   }
+  if (spokenText(m)) {
+    actions.append(actionButton('speak', 'Read aloud', () => readAloud(m)));
+  }
   actions.append(
     actionButton('more', 'More actions', button => openMoreMenu(m, button))
   );
   return actions;
+}
+
+// --- read aloud (decision F68) -------------------------------------------------
+// Reads a message with the computer's own text-to-speech voice. Spoilers
+// stay hidden: they're read as "spoiler".
+
+let speakingId = null;
+
+function spokenBody(m) {
+  const body = m.body ?? '';
+  const spoilers = (m.formatting ?? [])
+    .filter(f => f.style === 'spoiler')
+    .sort((a, b) => b.start - a.start);
+  let text = body;
+  for (const f of spoilers) {
+    text = `${text.slice(0, f.start)} spoiler ${text.slice(f.start + f.length)}`;
+  }
+  return text.trim();
+}
+
+function spokenText(m) {
+  if (!canReplyTo(m)) {
+    return '';
+  }
+  const parts = [];
+  const body = spokenBody(m);
+  if (body) {
+    parts.push(body);
+  }
+  (m.attachments ?? []).forEach((a, i) => {
+    const said = transcripts.get(`${m.id}:${i}`)?.text;
+    if (said) {
+      parts.push(said);
+    }
+  });
+  return parts.join('. ');
+}
+
+function readAloud(m) {
+  const synth = window.speechSynthesis;
+  if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+    toast("This browser can't read aloud.");
+    return;
+  }
+  if (speakingId === m.id && (synth.speaking || synth.pending)) {
+    synth.cancel();
+    speakingId = null;
+    return;
+  }
+  synth.cancel();
+  const text = spokenText(m);
+  if (!text) {
+    return;
+  }
+  if (synth.getVoices().length === 0) {
+    toast(
+      "No text-to-speech voice found. Add one in your computer's speech or language settings, then reload."
+    );
+  }
+  const from =
+    m.direction === 'outgoing'
+      ? 'You'
+      : (m.author?.title ?? nameOf(m.authorConversationId));
+  const utterance = new SpeechSynthesisUtterance(`${from} said: ${text}`);
+  utterance.onend = () => {
+    if (speakingId === m.id) {
+      speakingId = null;
+    }
+  };
+  speakingId = m.id;
+  synth.speak(utterance);
 }
 
 // --- attachments ---------------------------------------------------------------
@@ -6262,6 +6338,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-02',
+    [
+      "Read aloud: the speaker button next to React reads a message out loud with your computer's voice. Click it again to stop.",
+    ],
+  ],
   [
     '2026-11-30',
     [
