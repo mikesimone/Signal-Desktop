@@ -63,8 +63,12 @@ import type {
   PollsVoteParamsType,
   SendBlockReasonType,
 } from '../protocol.std.ts';
-import { ErrorCode, SendBlockReason } from '../protocol.std.ts';
-import { rewriteForChat } from '../forwardEdit.std.ts';
+import {
+  ErrorCode,
+  MAX_SEND_ATTACHMENTS,
+  SendBlockReason,
+} from '../protocol.std.ts';
+import { combineForwardParts, rewriteForChat } from '../forwardEdit.std.ts';
 import {
   getMentionableIds,
   toBodyRanges,
@@ -409,32 +413,123 @@ function editForChat(
   };
 }
 
+type ForwardType = Readonly<{
+  draft: MessageForwardDraft;
+  originalMessage: MessageAttributesType;
+}>;
+
+// Fork addition (decision F69): the selected messages as ONE forward. Each
+// must be one Signal can forward with others: no sticker or shared contact
+// (Signal sends those on their own).
+async function getCombinedForward(
+  messageIds: ReadonlyArray<string>,
+  keep?: ReadonlySet<number>
+): Promise<ForwardType | SendBlockReasonType | 'notFound' | 'invalid'> {
+  const parts: Array<ForwardType> = [];
+  for (const id of messageIds) {
+    // oxlint-disable-next-line no-await-in-loop
+    const part = await getForwardDraft(id);
+    if (typeof part === 'string') {
+      return part;
+    }
+    if (part.draft.isSticker || part.draft.hasContact) {
+      return 'invalid';
+    }
+    parts.push(part);
+  }
+  const combined = combineForwardParts(
+    parts.map(({ draft }) => ({
+      body: draft.messageBody,
+      ranges: draft.bodyRanges,
+      attachments: draft.attachments,
+      previews: draft.previews,
+    }))
+  );
+  const attachments = combined.attachments.filter(
+    (_attachment, index) => !keep || keep.has(index)
+  );
+  if (attachments.length > MAX_SEND_ATTACHMENTS) {
+    return 'invalid';
+  }
+  const [first] = parts;
+  if (!first) {
+    return 'notFound';
+  }
+  return {
+    draft: {
+      attachments,
+      bodyRanges: combined.ranges,
+      hasContact: false,
+      isSticker: false,
+      messageBody: combined.body,
+      originalMessageId: first.draft.originalMessageId,
+      // Only a preview whose link is still in the text.
+      previews: combined.previews.filter(p => combined.body.includes(p.url)),
+    },
+    originalMessage: first.originalMessage,
+  };
+}
+
 export async function forwardMessage({
   messageId,
+  messageIds,
+  combine,
   conversationIds,
   edit,
 }: MessagesForwardParamsType): Promise<ServiceResultType> {
+  const ids = messageIds ?? (messageId ? [messageId] : []);
   // Only messages the client can read in a listed conversation.
-  const source = await loadMessage(messageId);
-  if (!source || !getListedConversation(source.conversationId)) {
-    return { ok: false, code: ErrorCode.NotFound };
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop
+    const source = await loadMessage(id);
+    if (!source || !getListedConversation(source.conversationId)) {
+      return { ok: false, code: ErrorCode.NotFound };
+    }
   }
-  const forward = await getForwardDraft(
-    messageId,
-    edit ? new Set(edit.attachmentIndexes) : undefined
-  );
-  if (forward === 'notFound') {
-    return { ok: false, code: ErrorCode.NotFound };
+  // Several messages sent each on its own go as they are.
+  if (ids.length > 1 && !combine && edit) {
+    return { ok: false, code: ErrorCode.InvalidArgument };
   }
-  if (typeof forward === 'string') {
-    return { ok: false, code: ErrorCode.PreconditionFailed, reason: forward };
+  const keep = edit ? new Set(edit.attachmentIndexes) : undefined;
+
+  const forwards: Array<ForwardType> = [];
+  if (combine) {
+    const combined = await getCombinedForward(ids, keep);
+    if (combined === 'notFound') {
+      return { ok: false, code: ErrorCode.NotFound };
+    }
+    if (combined === 'invalid') {
+      return { ok: false, code: ErrorCode.InvalidArgument };
+    }
+    if (typeof combined === 'string') {
+      return { ok: false, code: ErrorCode.PreconditionFailed, reason: combined };
+    }
+    forwards.push(combined);
+  } else {
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop
+      const one = await getForwardDraft(id, keep);
+      if (one === 'notFound') {
+        return { ok: false, code: ErrorCode.NotFound };
+      }
+      if (typeof one === 'string') {
+        return { ok: false, code: ErrorCode.PreconditionFailed, reason: one };
+      }
+      forwards.push(one);
+    }
+  }
+  const [forward] = forwards;
+  if (!forward) {
+    return { ok: false, code: ErrorCode.NotFound };
   }
   // Stickers and shared contacts go as they are, as in Signal.
   if (edit && (forward.draft.isSticker || forward.draft.hasContact)) {
     return { ok: false, code: ErrorCode.InvalidArgument };
   }
 
-  const body = edit?.body ?? forward.draft.messageBody ?? '';
+  const body =
+    edit?.body ??
+    forwards.map(f => f.draft.messageBody ?? '').join('\n');
   const results: Array<ForwardResultDTO> = [];
   const allowed: Array<string> = [];
   for (const conversationId of new Set(conversationIds)) {
@@ -485,13 +580,16 @@ export async function forwardMessage({
     batch.ids.push(conversationId);
     batches.set(key, batch);
   }
-  for (const { data, ids } of batches.values()) {
+  for (const { data, ids: chatIds } of batches.values()) {
+    // Several messages on their own go together, in chat order, as
+    // Signal's select mode sends them (decision F69).
+    const messages =
+      forwards.length > 1
+        ? forwards.map(f => toForwardData(f.draft, f.originalMessage))
+        : [toForwardData(data, forward.originalMessage)];
     // oxlint-disable-next-line no-await-in-loop
-    const sent = await maybeForwardMessages(
-      [toForwardData(data, forward.originalMessage)],
-      ids
-    );
-    for (const conversationId of ids) {
+    const sent = await maybeForwardMessages(messages, chatIds);
+    for (const conversationId of chatIds) {
       results.push({
         conversationId,
         ok: sent,

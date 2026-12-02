@@ -992,9 +992,21 @@ export type AttachmentsUploadChunkResultType = Readonly<{
 // chat is refused on its own for the same reasons sending would be.
 export const MAX_FORWARD_CONVERSATIONS = 5000;
 
+// Fork addition (decision F69): several messages at once, as Signal's
+// select mode forwards them (each as its own message, in chat order), or with
+// `combine` as ONE message: the texts in order, one per line, and every
+// attachment, which `edit.attachmentIndexes` then counts across.
+export const MAX_FORWARD_MESSAGES = 100;
+
 export const messagesForwardParamsSchema = z
   .object({
-    messageId: messageIdSchema,
+    messageId: messageIdSchema.optional(),
+    messageIds: z
+      .array(messageIdSchema)
+      .min(1)
+      .max(MAX_FORWARD_MESSAGES)
+      .optional(),
+    combine: z.boolean().optional(),
     conversationIds: z
       .array(conversationIdSchema)
       .min(1)
@@ -1016,7 +1028,12 @@ export const messagesForwardParamsSchema = z
       .strict()
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    params =>
+      (params.messageId === undefined) !== (params.messageIds === undefined) &&
+      (!params.combine || params.messageIds !== undefined)
+  );
 export type MessagesForwardParamsType = z.infer<
   typeof messagesForwardParamsSchema
 >;

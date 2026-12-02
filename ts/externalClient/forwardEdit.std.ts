@@ -51,3 +51,47 @@ export function rewriteForChat(
   });
   return { body, mentions, formatting };
 }
+
+export type ForwardPartType<
+  Range extends Readonly<{ start: number }>,
+  Attachment,
+  Preview,
+> = Readonly<{
+  body?: string;
+  ranges?: ReadonlyArray<Range>;
+  attachments?: ReadonlyArray<Attachment>;
+  previews: ReadonlyArray<Preview>;
+}>;
+
+// Fork addition (decision F69): several messages forwarded as ONE. The texts
+// go in order, one per line (empty ones are skipped), their styles and
+// mentions moved to where each text now starts; the attachments and link
+// previews follow in the same order.
+export function combineForwardParts<
+  Range extends Readonly<{ start: number }>,
+  Attachment,
+  Preview,
+>(
+  parts: ReadonlyArray<ForwardPartType<Range, Attachment, Preview>>
+): Required<ForwardPartType<Range, Attachment, Preview>> {
+  let body = '';
+  const ranges: Array<Range> = [];
+  const attachments: Array<Attachment> = [];
+  const previews: Array<Preview> = [];
+  for (const part of parts) {
+    const text = part.body ?? '';
+    if (text !== '') {
+      if (body !== '') {
+        body += '\n';
+      }
+      const offset = body.length;
+      body += text;
+      for (const range of part.ranges ?? []) {
+        ranges.push({ ...range, start: range.start + offset });
+      }
+    }
+    attachments.push(...(part.attachments ?? []));
+    previews.push(...part.previews);
+  }
+  return { body, ranges, attachments, previews };
+}

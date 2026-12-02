@@ -3401,6 +3401,7 @@ function renderMessages({ keepBottom = true, appended = false } = {}) {
   $('older').hidden = !nextCursor;
   $('newer').hidden = newerCursor === null;
   renderToNewest();
+  applySelection();
   if (appended) {
     // Newer messages went in below; the view stays where it is.
   } else if (keepBottom && atBottom) {
@@ -3793,6 +3794,7 @@ function markNoteToSelfUnread(conversationId) {
 }
 
 function leavingConversation() {
+  endSelect();
   if (noteToSelfPending && conversations.get(selectedId)?.noteToSelf) {
     markNoteToSelfUnread(selectedId);
   }
@@ -6342,6 +6344,7 @@ const WHATS_NEW = [
     '2026-12-02',
     [
       "Read aloud: the speaker button next to React reads a message out loud with your computer's voice. Click it again to stop.",
+      "Select messages: pick Select in a message's menu, then click others to add them. Forward them, delete them, or Forward as one message: they go as a single message, in order, with all their photos and text.",
     ],
   ],
   [
@@ -7908,6 +7911,7 @@ function openMoreMenu(m, anchor) {
   if (canForward(m)) {
     add('forward', 'Forward', () => openForward(m));
   }
+  add('check', 'Select', () => startSelect(m));
   if (m.poll && canSend()) {
     add('forward', 'Send this poll to…', () =>
       openPollForward(
@@ -11608,6 +11612,186 @@ function renderForwardCount() {
   $('forward-send').textContent = n > 1 ? `${verb} to ${n} chats` : verb;
 }
 
+// --- select messages (decision F69) -----------------------------------------
+// As Signal's select mode (Forward, Delete), plus "Forward as one message":
+// the selected messages go as ONE, their texts in order, one per line, and
+// every photo, video and file. Stickers, contact cards and polls can't be
+// combined (Signal sends those on their own) and are left out of it.
+
+// Selected message ids, or null when not selecting.
+let selecting = null;
+
+function startSelect(m) {
+  closePopovers();
+  selecting = new Set(m ? [m.id] : []);
+  document.body.classList.add('selecting');
+  $('select-bar').hidden = false;
+  applySelection();
+}
+
+function endSelect() {
+  if (!selecting) {
+    return;
+  }
+  selecting = null;
+  document.body.classList.remove('selecting');
+  $('select-bar').hidden = true;
+  for (const li of $('message-list').querySelectorAll('.msg.picked')) {
+    li.classList.remove('picked');
+  }
+}
+
+// In chat order.
+function selectedMessages() {
+  return selecting ? sortedMessages().filter(m => selecting.has(m.id)) : [];
+}
+
+function canCombine(m) {
+  return canForward(m) && m.kind === 'text';
+}
+
+function applySelection() {
+  if (!selecting) {
+    return;
+  }
+  for (const li of $('message-list').querySelectorAll('.msg')) {
+    li.classList.toggle('picked', selecting.has(li.dataset.id));
+  }
+  const list = selectedMessages();
+  $('select-count').textContent = `${list.length} selected`;
+  $('select-forward').disabled = !list.some(canForward);
+  const parts = list.filter(canCombine);
+  const files = parts.reduce((n, m) => n + m.attachments.length, 0);
+  $('select-combine').disabled = parts.length < 2 || files > MAX_DRAFTS;
+  $('select-combine').title =
+    files > MAX_DRAFTS
+      ? `Signal sends at most ${MAX_DRAFTS} attachments in one message`
+      : 'Send the selected messages as one, in order';
+  $('select-delete').disabled = list.length === 0;
+}
+
+// The selected messages as one, for the forward dialog to show and edit.
+// Joined as the bridge joins them, so an unedited forward matches.
+function combinedMessage(parts) {
+  let body = '';
+  const mentions = [];
+  const formatting = [];
+  const attachments = [];
+  for (const m of parts) {
+    const text = m.body ?? '';
+    if (text !== '') {
+      if (body !== '') {
+        body += '\n';
+      }
+      const offset = body.length;
+      body += text;
+      for (const x of m.mentions ?? []) {
+        mentions.push({ ...x, start: x.start + offset });
+      }
+      for (const f of m.formatting ?? []) {
+        formatting.push({ ...f, start: f.start + offset });
+      }
+    }
+    m.attachments.forEach((a, index) => {
+      attachments.push({ ...a, src: { message: m, index } });
+    });
+  }
+  return { ...parts[0], kind: 'text', body, mentions, formatting, attachments };
+}
+
+function forwardSelection(combine) {
+  const list = selectedMessages();
+  const send = list.filter(combine ? canCombine : canForward);
+  if (send.length === 0 || (combine && send.length < 2)) {
+    return;
+  }
+  forwarding = { kind: 'messages', messages: send, combine };
+  showForward([]);
+  const left = list.length - send.length;
+  if (left > 0) {
+    $('forward-note').hidden = false;
+    $('forward-note').textContent = combine
+      ? `${left} left out: stickers, contact cards and polls can't be combined.`
+      : `${left} left out: they can't be forwarded.`;
+  }
+  if (combine) {
+    startForwardEdit(combinedMessage(send));
+  }
+}
+
+async function deleteSelection() {
+  const list = selectedMessages();
+  const doomed = list.filter(m => !starredIds.has(m.id));
+  if (doomed.length === 0) {
+    toast("Starred messages aren't deleted. Unstar them first.");
+    return;
+  }
+  const kept = list.length - doomed.length;
+  const question =
+    `Delete ${doomed.length} message${doomed.length === 1 ? '' : 's'} for you?` +
+    (kept > 0 ? ` (${kept} starred will be kept.)` : '');
+  if (!window.confirm(question)) {
+    return;
+  }
+  let failed = 0;
+  for (const m of doomed) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop
+      await api('api/delete', { messageId: m.id, forEveryone: false });
+      messages.delete(m.id);
+    } catch {
+      failed += 1;
+    }
+  }
+  endSelect();
+  renderMessages();
+  if (failed > 0) {
+    toast(`${failed} not deleted.`);
+  }
+}
+
+$('select-cancel').append(icon('close'));
+$('select-cancel').addEventListener('click', endSelect);
+$('select-forward').addEventListener('click', () => forwardSelection(false));
+$('select-combine').addEventListener('click', () => forwardSelection(true));
+$('select-delete').addEventListener('click', deleteSelection);
+// While selecting, a click on a message picks it instead of doing what it
+// usually does (open a photo, react on double-click, ...).
+for (const type of ['click', 'dblclick', 'contextmenu']) {
+  $('message-list').addEventListener(
+    type,
+    e => {
+      if (!selecting) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const li = e.target.closest('.msg');
+      if (type !== 'click' || !li?.dataset.id) {
+        return;
+      }
+      const id = li.dataset.id;
+      if (selecting.has(id)) {
+        selecting.delete(id);
+      } else {
+        selecting.add(id);
+      }
+      applySelection();
+    },
+    true
+  );
+}
+document.addEventListener(
+  'keydown',
+  e => {
+    if (selecting && e.key === 'Escape' && $('forward').hidden) {
+      e.stopPropagation();
+      endSelect();
+    }
+  },
+  true
+);
+
 function openForward(m) {
   forwarding = { kind: 'message', message: m };
   showForward([]);
@@ -11664,9 +11848,11 @@ function renderForwardAttachments() {
       if (a.hasThumbnail) {
         const img = el('img', 'draft-image');
         img.alt = '';
-        img.src = `api/thumbnail?${attachmentParams(m, index, {
-          width: String(previewWidth(64)),
-        })}`;
+        img.src = `api/thumbnail?${attachmentParams(
+          a.src?.message ?? m,
+          a.src?.index ?? index,
+          { width: String(previewWidth(64)) }
+        )}`;
         tile.append(img);
       } else {
         tile.classList.add('draft-file');
@@ -11750,7 +11936,14 @@ function openPollForward(poll, preselected) {
 
 function showForward(preselected) {
   const poll = forwarding.kind === 'poll';
-  $('forward-title').textContent = poll ? 'Send poll' : 'Forward message';
+  const several = forwarding.kind === 'messages';
+  $('forward-title').textContent = poll
+    ? 'Send poll'
+    : several && forwarding.combine
+      ? `Forward ${forwarding.messages.length} messages as one`
+      : several
+        ? `Forward ${forwarding.messages.length} message${forwarding.messages.length === 1 ? '' : 's'}`
+        : 'Forward message';
   $('forward-note').hidden = !poll;
   $('forward-note').textContent = poll
     ? 'Each chat gets its own copy of this poll, with its own votes.'
@@ -11784,12 +11977,22 @@ async function sendForward() {
   try {
     const { results } = poll
       ? await api('api/pollSend', { conversationIds, ...forwarding.poll })
-      : await api('api/forward', {
-          messageId: forwarding.message.id,
-          conversationIds,
-          ...(edit ? { edit } : {}),
-        });
+      : forwarding.kind === 'messages'
+        ? await api('api/forward', {
+            messageIds: forwarding.messages.map(m => m.id),
+            ...(forwarding.combine ? { combine: true } : {}),
+            conversationIds,
+            ...(edit ? { edit } : {}),
+          })
+        : await api('api/forward', {
+            messageId: forwarding.message.id,
+            conversationIds,
+            ...(edit ? { edit } : {}),
+          });
     const failed = results.filter(r => !r.ok);
+    if (forwarding.kind === 'messages') {
+      endSelect();
+    }
     closeForward();
     if (poll && failed.length < results.length) {
       closePollCompose();

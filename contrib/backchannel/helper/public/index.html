@@ -139,6 +139,13 @@
           aria-label="Formatting"
           hidden
         ></div>
+        <div class="select-bar" id="select-bar" role="toolbar" aria-label="Selected messages" hidden>
+          <button type="button" class="icon-button" id="select-cancel" title="Cancel (Esc)" aria-label="Cancel"></button>
+          <span class="select-count" id="select-count">0 selected</span>
+          <button type="button" class="select-action" id="select-forward">Forward</button>
+          <button type="button" class="select-action" id="select-combine">Forward as one message</button>
+          <button type="button" class="select-action danger" id="select-delete">Delete for me</button>
+        </div>
         <form class="composer" id="composer" hidden>
           <button
             type="button"

@@ -1499,3 +1499,31 @@ Message details was the next PARITY.md gap.
 
 WHY: Mike's request of 2026-12-02 (both apps), for when his eyes are busy,
 such as while driving.
+
+## F69. Fork addition: select messages, and forward them as one
+
+DECISION: "Select" in a message's menu starts select mode, as Signal's:
+a circle beside each message, click to pick, and a bar instead of the
+composer with Forward, Forward as one message, Delete for me and Cancel
+(Esc, or leaving the chat, ends it). Forward sends each picked message on
+its own, in chat order, as Signal's select mode does. Forward as one
+message sends ONE message: the texts in order, one per line, with their
+styles and mentions moved to match, and every photo, video and file in
+order (at most 32, Signal's limit for one message). Stickers, contact cards
+and polls can't go with other attachments in Signal, so they are left out,
+and the dialog says how many. The forward dialog stays editable: the joined
+text can be changed and attachments dropped. Delete for me skips starred
+messages (F63).
+
+The bridge's `messages.forward` takes `messageIds` (1 to 100, in any order;
+Signal sorts them by chat order) in place of `messageId`, and `combine:
+true` for one message. With `combine`, `edit.attachmentIndexes` counts
+across all the attachments; without it, several messages can't be edited.
+The joining is `combineForwardParts` in `forwardEdit.std.ts`, and the page
+joins the same way so an unedited forward matches what it showed.
+
+WHY: Mike, 2026-12-02: "someone sends three memes in a row that I want to
+forward out, I select all three and say 'Forward as single message', and it
+concatenates them, in the order of the messages, to send as one." He asked
+for it in Backchannel Android too (which already has Select).
+

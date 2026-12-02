@@ -4523,3 +4523,76 @@ button.transcript.pending {
   font-weight: 600;
   margin-bottom: 4px;
 }
+
+/* Select messages (decision F69): a circle beside each message, the action bar instead of the composer. */
+body.selecting .composer,
+body.selecting .format-toolbar {
+  display: none !important;
+}
+body.selecting .msg {
+  position: relative;
+  padding-left: 36px;
+  cursor: pointer;
+}
+body.selecting .msg > * {
+  pointer-events: none;
+}
+body.selecting .msg .actions {
+  display: none;
+}
+body.selecting .msg::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+body.selecting .msg.picked::before {
+  border-color: var(--accent);
+  background: var(--accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+body.selecting .msg.picked {
+  background: var(--hover);
+  border-radius: 8px;
+}
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.select-bar[hidden] {
+  display: none;
+}
+.select-count {
+  flex: 1;
+  min-width: 90px;
+  color: var(--muted);
+}
+.select-action {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 6px 14px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.select-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+.select-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.select-action.danger {
+  color: #d92d20;
+}

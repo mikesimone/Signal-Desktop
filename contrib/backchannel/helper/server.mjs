@@ -1398,9 +1398,12 @@ export function createWebServer({
       return;
     }
     if (req.method === 'POST' && route === 'api/forward') {
-      const { messageId, conversationIds, edit } = await readJson(req);
+      const { messageId, messageIds, combine, conversationIds, edit } =
+        await readJson(req);
       const result = await bridge.call('messages.forward', {
-        messageId,
+        // Several at once, or as one message (decision F69).
+        ...(Array.isArray(messageIds) ? { messageIds } : { messageId }),
+        ...(combine === true ? { combine: true } : {}),
         conversationIds,
         ...(edit ? { edit } : {}),
       });

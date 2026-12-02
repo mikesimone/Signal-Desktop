@@ -34,6 +34,9 @@ Backchannel does. Each new one is added here when it ships.
   window on your PC.
 - **Notifications from the tab.** While the page is open, notifications
   come from it, not from a second Signal window.
+- **Select messages, and forward them as one.** Pick Select in a message's
+  menu, click others, then forward them, delete them, or Forward as one
+  message: the texts in order and all their photos go as a single message.
 - **Forward to any number of chats.** Signal forwards to at most five;
   Backchannel lists every chat, most recent first, with no limit.
 - **One poll to many chats.** Signal can't forward a poll; Backchannel

@@ -3,7 +3,10 @@
 
 import { assert } from 'chai';
 
-import { rewriteForChat } from '../../externalClient/forwardEdit.std.ts';
+import {
+  combineForwardParts,
+  rewriteForChat,
+} from '../../externalClient/forwardEdit.std.ts';
 
 const P = '￼';
 const titles: Record<string, string> = { ann: 'Ann Lee', bob: 'Bob' };
@@ -62,5 +65,33 @@ describe('externalClient/forwardEdit', () => {
         titleOf
       )
     );
+  });
+});
+
+describe('externalClient/forwardEdit combineForwardParts', () => {
+  it('joins texts in order, one per line, and moves their ranges', () => {
+    const out = combineForwardParts([
+      { body: 'one', ranges: [{ start: 0, length: 3 }], attachments: ['a'], previews: [] },
+      { body: '', attachments: ['b', 'c'], previews: [] },
+      { body: 'two bold', ranges: [{ start: 4, length: 4 }], previews: ['p'] },
+    ]);
+    assert.deepEqual(out, {
+      body: 'one\ntwo bold',
+      ranges: [
+        { start: 0, length: 3 },
+        { start: 8, length: 4 },
+      ],
+      attachments: ['a', 'b', 'c'],
+      previews: ['p'],
+    });
+  });
+
+  it('gives an empty body when no part has text', () => {
+    const out = combineForwardParts([
+      { attachments: ['a'], previews: [] },
+      { body: '', attachments: ['b'], previews: [] },
+    ]);
+    assert.strictEqual(out.body, '');
+    assert.deepEqual(out.attachments, ['a', 'b']);
   });
 });

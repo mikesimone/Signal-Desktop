@@ -273,6 +273,43 @@ describe('externalClient/protocol', () => {
       );
     });
 
+    it('forwards several messages, or several as one (F69)', () => {
+      const chats = { conversationIds: [conversationId] };
+      assert.isTrue(
+        accepts(messagesForwardParamsSchema, {
+          ...chats,
+          messageIds: [conversationId, conversationId],
+        })
+      );
+      assert.isTrue(
+        accepts(messagesForwardParamsSchema, {
+          ...chats,
+          messageIds: [conversationId, conversationId],
+          combine: true,
+          edit: { body: 'both', attachmentIndexes: [0, 3] },
+        })
+      );
+      // Exactly one of messageId and messageIds; combine needs messageIds.
+      assert.isFalse(accepts(messagesForwardParamsSchema, chats));
+      assert.isFalse(
+        accepts(messagesForwardParamsSchema, {
+          ...chats,
+          messageId: conversationId,
+          messageIds: [conversationId],
+        })
+      );
+      assert.isFalse(
+        accepts(messagesForwardParamsSchema, {
+          ...chats,
+          messageId: conversationId,
+          combine: true,
+        })
+      );
+      assert.isFalse(
+        accepts(messagesForwardParamsSchema, { ...chats, messageIds: [] })
+      );
+    });
+
     it("keeps polls inside Signal's limits", () => {
       const poll = {
         conversationIds: [conversationId],
