@@ -76,6 +76,7 @@ Last reviewed: 2026-11-30, against Signal 8.39.0-alpha.1 in fork main (no upstre
 | Emoji picker with skin tones                       | done      | F5, F11                                      |
 | Attach files, paste and drop images                | done      | F4                                           |
 | Forward to any number of chats                     | different | F4: no limit of five                         |
+| Select several messages; forward or delete them    | done      | F69; plus forward as one message             |
 | Forward: edit the text, drop attachments, @mention | different | F32: mentions are beyond Signal              |
 | Stickers, also as replies                          | done      | F10, F28                                     |
 | Send link previews                                 | done      | F27                                          |

@@ -89,6 +89,9 @@ Backchannel does. Each new one is added here when it ships.
   pick the profile photo for that chat in its details. Backchannel asks
   your phone for its contacts every day and before a new chat opens, so new
   contact photos show up; Signal Desktop asks only when it's linked.
+- **Forward as one message.** Select several messages (Select in a
+  message's menu) and send their text, photos and files, in order, as a
+  single message. Signal forwards a selection only as separate messages.
 - **Edit and tag when forwarding.** Signal lets you edit a forward's text;
   Backchannel also lets you @mention people. Each chat gets a real tag
   where that person is in the group, and plain "@Name" text elsewhere.

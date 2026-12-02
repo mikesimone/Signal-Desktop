@@ -4523,3 +4523,34 @@ button.transcript.pending {
   font-weight: 600;
   margin-bottom: 4px;
 }
+
+/* Select messages (decision F69) */
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.select-bar[hidden] {
+  display: none;
+}
+.select-bar #select-count {
+  flex: 1;
+  font-weight: 600;
+}
+body.selecting #composer,
+body.selecting #format-toolbar {
+  display: none !important;
+}
+body.selecting #message-list li.msg {
+  cursor: pointer;
+}
+body.selecting #message-list li.msg .actions {
+  display: none;
+}
+#message-list li.msg.selected {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 8px;
+}

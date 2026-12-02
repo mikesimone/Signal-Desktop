@@ -2527,7 +2527,7 @@ function renderLightboxStrip() {
       if (a.hasThumbnail) {
         const img = el('img');
         img.alt = '';
-        img.src = `api/thumbnail?${attachmentParams(m, index, {
+        img.src = `api/thumbnail?${attachmentParams(m, own, {
           width: String(previewWidth(56)),
         })}`;
         thumb.append(img);
@@ -3400,6 +3400,9 @@ function renderMessages({ keepBottom = true, appended = false } = {}) {
   }
   $('older').hidden = !nextCursor;
   $('newer').hidden = newerCursor === null;
+  if (selecting) {
+    renderSelection();
+  }
   renderToNewest();
   if (appended) {
     // Newer messages went in below; the view stays where it is.
@@ -4887,6 +4890,7 @@ async function selectConversation(id) {
   if (recording) {
     await stopRecording({ send: false });
   }
+  endSelect();
   selectedId = id;
   messages = new Map();
   nextCursor = null;
@@ -6341,6 +6345,7 @@ const WHATS_NEW = [
   [
     '2026-12-02',
     [
+      'Select messages: pick Select in a message\'s menu, click more messages, then forward or delete them together. "Forward as one message" joins their text, photos and files, in order, into a single message.',
       "Read aloud: the speaker button next to React reads a message out loud with your computer's voice. Click it again to stop.",
     ],
   ],
@@ -7908,6 +7913,7 @@ function openMoreMenu(m, anchor) {
   if (canForward(m)) {
     add('forward', 'Forward', () => openForward(m));
   }
+  add('check', 'Select', () => startSelect(m));
   if (m.poll && canSend()) {
     add('forward', 'Send this poll to…', () =>
       openPollForward(
@@ -11611,7 +11617,49 @@ function renderForwardCount() {
 function openForward(m) {
   forwarding = { kind: 'message', message: m };
   showForward([]);
-  startForwardEdit(m);
+  startForwardEdit([m]);
+}
+
+// Decision F69: several messages forwarded one by one, or as one message.
+function openForwardMany(list, single) {
+  if (single) {
+    forwarding = {
+      kind: 'message',
+      message: list[0],
+      combine: list.slice(1).map(m => m.id),
+    };
+    showForward([]);
+    startForwardEdit(list);
+  } else {
+    forwarding = { kind: 'messages', messages: list };
+    showForward([]);
+  }
+}
+
+// The text of several messages as one: each on its own line, in order,
+// with mentions and styles moved along.
+function combineTexts(list) {
+  let body = '';
+  const mentions = [];
+  const formatting = [];
+  for (const m of list) {
+    const text = m.body ?? '';
+    if (!text) {
+      continue;
+    }
+    if (body) {
+      body += '\n';
+    }
+    const offset = body.length;
+    for (const x of m.mentions ?? []) {
+      mentions.push({ ...x, start: x.start + offset });
+    }
+    for (const f of m.formatting ?? []) {
+      formatting.push({ ...f, start: f.start + offset });
+    }
+    body += text;
+  }
+  return { body, mentions, formatting };
 }
 
 // --- forward: edit the text, @mention, drop attachments (decision F32) ---------
@@ -11619,18 +11667,24 @@ function openForward(m) {
 // { original, keep: Set of attachment indexes, total, savedSelection }
 let forwardEdit = null;
 
-function startForwardEdit(m) {
+function startForwardEdit(list) {
   // Stickers go as they are, as in Signal.
-  if (m.kind !== 'text') {
+  if (list.some(m => m.kind !== 'text')) {
     return;
   }
+  const items = list.flatMap(m =>
+    m.attachments.map((a, index) => ({ m, index, a }))
+  );
   forwardEdit = {
-    message: m,
-    keep: new Set(m.attachments.map((_, i) => i)),
+    message: list[0],
+    combined: list.length > 1,
+    items,
+    keep: new Set(items.map((_, i) => i)),
     savedSelection: composeSelection,
   };
   composeTarget = $('forward-compose');
-  setCompose(m.body ?? '', m.mentions ?? [], m.formatting ?? []);
+  const text = combineTexts(list);
+  setCompose(text.body, text.mentions, text.formatting);
   forwardEdit.original = JSON.stringify(composeForSend());
   renderForwardAttachments();
   renderForwardEditNote();
@@ -11652,11 +11706,10 @@ function endForwardEdit() {
 }
 
 function renderForwardAttachments() {
-  const m = forwardEdit.message;
   const tray = $('forward-attachments');
-  tray.hidden = m.attachments.length === 0;
+  tray.hidden = forwardEdit.items.length === 0;
   tray.replaceChildren(
-    ...m.attachments.flatMap((a, index) => {
+    ...forwardEdit.items.flatMap(({ m, index: own, a }, index) => {
       if (!forwardEdit.keep.has(index)) {
         return [];
       }
@@ -11718,8 +11771,9 @@ function forwardEditPayload() {
     return null;
   }
   const text = composeForSend();
-  const total = forwardEdit.message.attachments.length;
+  const total = forwardEdit.items.length;
   if (
+    !forwardEdit.combined &&
     JSON.stringify(text) === forwardEdit.original &&
     forwardEdit.keep.size === total
   ) {
@@ -11750,7 +11804,13 @@ function openPollForward(poll, preselected) {
 
 function showForward(preselected) {
   const poll = forwarding.kind === 'poll';
-  $('forward-title').textContent = poll ? 'Send poll' : 'Forward message';
+  $('forward-title').textContent = poll
+    ? 'Send poll'
+    : forwarding.kind === 'messages'
+      ? `Forward ${forwarding.messages.length} messages`
+      : forwarding.combine
+        ? 'Forward as one message'
+        : 'Forward message';
   $('forward-note').hidden = !poll;
   $('forward-note').textContent = poll
     ? 'Each chat gets its own copy of this poll, with its own votes.'
@@ -11782,15 +11842,38 @@ async function sendForward() {
   const edit = poll ? null : forwardEditPayload();
   $('forward-send').disabled = true;
   try {
-    const { results } = poll
-      ? await api('api/pollSend', { conversationIds, ...forwarding.poll })
-      : await api('api/forward', {
-          messageId: forwarding.message.id,
+    let results;
+    if (poll) {
+      ({ results } = await api('api/pollSend', {
+        conversationIds,
+        ...forwarding.poll,
+      }));
+    } else if (forwarding.kind === 'messages') {
+      // One by one, in order, as Signal forwards a selection.
+      const byChat = new Map();
+      for (const m of forwarding.messages) {
+        const sent = await api('api/forward', {
+          messageId: m.id,
           conversationIds,
-          ...(edit ? { edit } : {}),
         });
+        for (const r of sent.results) {
+          if (!byChat.has(r.conversationId) || !r.ok) {
+            byChat.set(r.conversationId, r);
+          }
+        }
+      }
+      results = [...byChat.values()];
+    } else {
+      ({ results } = await api('api/forward', {
+        messageId: forwarding.message.id,
+        conversationIds,
+        ...(edit ? { edit } : {}),
+        ...(forwarding.combine ? { combine: forwarding.combine } : {}),
+      }));
+    }
     const failed = results.filter(r => !r.ok);
     closeForward();
+    endSelect();
     if (poll && failed.length < results.length) {
       closePollCompose();
     }
@@ -11839,6 +11922,118 @@ $('forward-compose').addEventListener('keydown', e => {
   }
 });
 $('forward-send').addEventListener('click', sendForward);
+
+// --- select messages (decision F69) --------------------------------------------
+// As Signal's Select: pick messages, then forward or delete them. "Forward
+// as one message" joins their text and attachments, in order, into one.
+
+let selecting = null;
+
+function startSelect(m) {
+  selecting = new Set([m.id]);
+  document.body.classList.add('selecting');
+  $('select-bar').hidden = false;
+  renderSelection();
+}
+
+function endSelect() {
+  if (!selecting) {
+    return;
+  }
+  selecting = null;
+  document.body.classList.remove('selecting');
+  $('select-bar').hidden = true;
+  renderSelection();
+}
+
+function selectedList() {
+  return sortedMessages().filter(m => selecting?.has(m.id));
+}
+
+function renderSelection() {
+  for (const li of $('message-list').querySelectorAll('li.msg')) {
+    li.classList.toggle('selected', Boolean(selecting?.has(li.dataset.id)));
+  }
+  if (!selecting) {
+    return;
+  }
+  const list = selectedList();
+  const n = list.length;
+  $('select-count').textContent = `${n} selected`;
+  const forwardable = n > 0 && list.every(canForward);
+  $('select-forward').disabled = !forwardable;
+  const attachments = list.reduce((sum, m) => sum + m.attachments.length, 0);
+  $('select-combine').disabled =
+    n < 2 ||
+    !forwardable ||
+    list.some(m => m.kind !== 'text') ||
+    attachments > 32;
+  $('select-combine').title =
+    attachments > 32
+      ? 'One message can carry at most 32 attachments'
+      : 'Join these into one message, in order';
+  $('select-delete').disabled = n === 0;
+}
+
+async function deleteSelected() {
+  const list = selectedList().filter(m => !starredIds.has(m.id));
+  if (list.length === 0) {
+    toast('Starred messages stay until you unstar them.');
+    return;
+  }
+  const skipped = selecting.size - list.length;
+  const question = `Delete ${list.length} message${list.length === 1 ? '' : 's'} for you?${
+    skipped > 0 ? ` (${skipped} starred stay.)` : ''
+  }`;
+  if (!window.confirm(question)) {
+    return;
+  }
+  let failed = 0;
+  for (const m of list) {
+    try {
+      await api('api/delete', { messageId: m.id, forEveryone: false });
+      messages.delete(m.id);
+    } catch {
+      failed += 1;
+    }
+  }
+  endSelect();
+  renderMessages();
+  if (failed > 0) {
+    toast(`${failed} not deleted.`);
+  }
+}
+
+$('message-list').addEventListener(
+  'click',
+  e => {
+    if (!selecting) {
+      return;
+    }
+    const li = e.target.closest('li.msg');
+    if (!li) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const id = li.dataset.id;
+    if (selecting.has(id)) {
+      selecting.delete(id);
+    } else {
+      selecting.add(id);
+    }
+    renderSelection();
+  },
+  true
+);
+$('select-cancel').addEventListener('click', endSelect);
+$('select-forward').addEventListener('click', () =>
+  openForwardMany(selectedList(), false)
+);
+$('select-combine').addEventListener('click', () =>
+  openForwardMany(selectedList(), true)
+);
+$('select-delete').addEventListener('click', deleteSelected);
 
 // --- polls ---------------------------------------------------------------------
 
@@ -12635,6 +12830,8 @@ document.addEventListener('keydown', e => {
       closeWhatsNew();
     } else if (!$('immich').hidden) {
       closeImmich();
+    } else if (selecting && $('forward').hidden) {
+      endSelect();
     } else if (!$('starred').hidden) {
       closeStarred();
     } else if (!$('block-chooser').hidden) {

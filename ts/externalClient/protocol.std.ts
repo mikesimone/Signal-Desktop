@@ -1015,8 +1015,18 @@ export const messagesForwardParamsSchema = z
       })
       .strict()
       .optional(),
+    // Fork addition (decision F69): "Forward as single message". These
+    // messages follow `messageId`, in this order, and their attachments
+    // join its own (`edit.attachmentIndexes` count across all of them).
+    // Needs `edit`, which carries the combined text.
+    combine: z
+      .array(messageIdSchema)
+      .min(1)
+      .max(MAX_SEND_ATTACHMENTS - 1)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(params => !params.combine || params.edit != null);
 export type MessagesForwardParamsType = z.infer<
   typeof messagesForwardParamsSchema
 >;

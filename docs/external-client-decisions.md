@@ -1499,3 +1499,22 @@ Message details was the next PARITY.md gap.
 
 WHY: Mike's request of 2026-12-02 (both apps), for when his eyes are busy,
 such as while driving.
+
+## F69. Parity and fork addition: select messages, forward as one
+
+- Select in a message's menu starts Signal's multi-select: clicking
+  messages toggles them, and a bar replaces the message box with Forward,
+  "Forward as one message", Delete and Cancel. Escape or changing chats
+  ends it.
+- Forward sends each selected message on its own, in chat order, to the
+  chosen chats (as Signal does). Delete removes them for you, skipping
+  starred ones (F63).
+- "Forward as one message" (Mike's request of 2026-12-02): the texts join
+  in order, one per line, with mentions and styles shifted along; the
+  attachments join in order (32 at most), and any can be dropped in the
+  forward box as in F32. Bridge: `messages.forward` takes `combine`, the
+  other message ids in order, and needs `edit`; `attachmentIndexes` count
+  across all the messages. Stickers and shared contacts can't be joined.
+
+WHY: Mike's request of 2026-12-02, for forwarding several memes in a row as
+one message. Android has Select already and adds the combine step itself.

@@ -963,6 +963,25 @@ describe('backchannel helper', () => {
     });
   });
 
+  it('forwards several messages as one (F69)', async () => {
+    const edit = { body: 'a\nb', attachmentIndexes: [0, 2] };
+    const res = await http(port, {
+      method: 'POST',
+      path: `/${helper.token}/api/forward`,
+      headers: json,
+      body: {
+        messageId: 'm1',
+        conversationIds: ['c1'],
+        edit,
+        combine: ['m2', 'm3'],
+      },
+    });
+    assert.equal(res.status, 200);
+    const call = bridge.calls.findLast(c => c.method === 'messages.forward');
+    assert.deepEqual(call.params.combine, ['m2', 'm3']);
+    assert.deepEqual(call.params.edit, edit);
+  });
+
   it('sends a poll to many chats and votes', async () => {
     const ids = ['p0', 'p1', 'p2'];
     bridge.sendRefusals.set('p1', 'pollsNotSupported');

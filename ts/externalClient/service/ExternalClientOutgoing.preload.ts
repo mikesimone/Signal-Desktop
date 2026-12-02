@@ -63,7 +63,11 @@ import type {
   PollsVoteParamsType,
   SendBlockReasonType,
 } from '../protocol.std.ts';
-import { ErrorCode, SendBlockReason } from '../protocol.std.ts';
+import {
+  ErrorCode,
+  MAX_SEND_ATTACHMENTS,
+  SendBlockReason,
+} from '../protocol.std.ts';
 import { rewriteForChat } from '../forwardEdit.std.ts';
 import {
   getMentionableIds,
@@ -413,16 +417,60 @@ export async function forwardMessage({
   messageId,
   conversationIds,
   edit,
+  combine,
 }: MessagesForwardParamsType): Promise<ServiceResultType> {
   // Only messages the client can read in a listed conversation.
-  const source = await loadMessage(messageId);
-  if (!source || !getListedConversation(source.conversationId)) {
-    return { ok: false, code: ErrorCode.NotFound };
+  const ids = [messageId, ...(combine ?? [])];
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop
+    const source = await loadMessage(id);
+    if (!source || !getListedConversation(source.conversationId)) {
+      return { ok: false, code: ErrorCode.NotFound };
+    }
   }
-  const forward = await getForwardDraft(
-    messageId,
-    edit ? new Set(edit.attachmentIndexes) : undefined
-  );
+  let forward: Awaited<ReturnType<typeof getForwardDraft>>;
+  if (combine && edit) {
+    // Decision F69: one message made of several, in order.
+    const drafts = [];
+    for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop
+      const part = await getForwardDraft(id);
+      if (part === 'notFound') {
+        return { ok: false, code: ErrorCode.NotFound };
+      }
+      if (typeof part === 'string') {
+        return { ok: false, code: ErrorCode.PreconditionFailed, reason: part };
+      }
+      if (part.draft.isSticker || part.draft.hasContact) {
+        return { ok: false, code: ErrorCode.InvalidArgument };
+      }
+      drafts.push(part);
+    }
+    const keep = new Set(edit.attachmentIndexes);
+    const attachments = drafts
+      .flatMap(part => part.draft.attachments ?? [])
+      .filter((_attachment, index) => keep.has(index));
+    if (attachments.length > MAX_SEND_ATTACHMENTS) {
+      return { ok: false, code: ErrorCode.InvalidArgument };
+    }
+    const [first] = drafts;
+    if (!first) {
+      return { ok: false, code: ErrorCode.NotFound };
+    }
+    forward = {
+      originalMessage: first.originalMessage,
+      draft: {
+        ...first.draft,
+        attachments,
+        previews: drafts.flatMap(part => part.draft.previews),
+      },
+    };
+  } else {
+    forward = await getForwardDraft(
+      messageId,
+      edit ? new Set(edit.attachmentIndexes) : undefined
+    );
+  }
   if (forward === 'notFound') {
     return { ok: false, code: ErrorCode.NotFound };
   }
