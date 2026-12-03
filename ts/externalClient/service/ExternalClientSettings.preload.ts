@@ -3,7 +3,7 @@
 
 import { ipcRenderer as ipc } from 'electron';
 
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import type { ExternalClientAppType } from '../rendererChannel.std.ts';
 import {
   LIST_APPS_CHANNEL,

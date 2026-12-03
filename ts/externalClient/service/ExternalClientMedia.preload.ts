@@ -1,7 +1,7 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { DataReader } from '../../sql/Client.preload.ts';
+import { DataReader } from '../../sql/Client.dom.ts';
 import type { MediaItemMessageType } from '../../types/MediaItem.std.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';
 import { toMessageDTO } from '../messageDto.std.ts';

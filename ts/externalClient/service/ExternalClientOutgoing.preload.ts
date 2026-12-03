@@ -4,7 +4,7 @@
 import { v4 as generateUuid } from 'uuid';
 
 import { createLogger } from '../../logging/log.std.ts';
-import { getMessageById } from '../../messages/getMessageById.preload.ts';
+import { getMessageById } from '../../messages/getMessageById.dom.ts';
 import { enqueuePollTerminateForSend } from '../../polls/enqueuePollTerminateForSend.preload.ts';
 import { enqueuePollVoteForSend } from '../../polls/enqueuePollVoteForSend.preload.ts';
 import { getValue as getRemoteConfigValue } from '../../RemoteConfig.std.ts';

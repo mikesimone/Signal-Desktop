@@ -4,8 +4,8 @@
 import { DurationMs, MuteExpiration } from '@signalapp/types';
 
 import { createLogger } from '../../logging/log.std.ts';
-import { DataWriter } from '../../sql/Client.preload.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { DataWriter } from '../../sql/Client.dom.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import * as Errors from '../../types/errors.std.ts';
 import { getPinnedConversationLimit } from '../../util/Conversation.preload.ts';
 import { drop } from '../../util/drop.std.ts';

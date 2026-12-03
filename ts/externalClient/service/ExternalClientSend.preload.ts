@@ -13,8 +13,8 @@ import {
 import { getRecipientsByConversation } from '../../util/getRecipientsByConversation.dom.ts';
 import { isConversationSMSOnly } from '../../util/isConversationSMSOnly.std.ts';
 import { isConversationEverUnregistered } from '../../util/isConversationEverUnregistered.std.ts';
-import { isSignalConversation } from '../../util/isSignalConversation.dom.ts';
-import { shouldShowInvalidMessageToast } from '../../util/shouldShowInvalidMessageToast.preload.ts';
+import { isSignalConversation } from '../../util/isReservedConversation.dom.ts';
+import { shouldShowInvalidMessageToast } from '../../util/shouldShowInvalidMessageToast.dom.ts';
 import { makeQuote } from '../../util/makeQuote.preload.ts';
 import { isDirectConversation } from '../../util/whatTypeOfConversation.dom.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';

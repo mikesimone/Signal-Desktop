@@ -9,7 +9,7 @@ import {
   getPreview,
   transferLinkPreviewDraftToDisk,
 } from '../../services/LinkPreview.preload.ts';
-import { getLinkPreviewSetting } from '../../util/Settings.preload.ts';
+import { getLinkPreviewSetting } from '../../util/Settings.dom.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';
 import type {
   ComposerLinkPreviewDTO,

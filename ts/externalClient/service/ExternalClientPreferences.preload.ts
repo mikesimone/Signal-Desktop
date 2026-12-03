@@ -7,13 +7,13 @@ import { writeProfile } from '../../services/writeProfile.preload.ts';
 import {
   DEFAULT_AUTO_DOWNLOAD_ATTACHMENT,
   itemStorage,
-} from '../../textsecure/Storage.preload.ts';
+} from '../../textsecure/Storage.dom.ts';
 import {
   onHasStoriesDisabledChange,
   setPhoneNumberDiscoverability,
 } from '../../textsecure/WebAPI.preload.ts';
 import { PhoneNumberSharingMode } from '../../types/PhoneNumberSharingMode.std.ts';
-import { SIGNAL_ACI } from '../../types/SignalConversation.std.ts';
+import { SIGNAL_ACI } from '../../types/ReservedConversations.std.ts';
 import type { StorageAccessType } from '../../types/StorageKeys.std.ts';
 import { STORAGE_KEY_DEFAULTS } from '../../types/StorageKeys.std.ts';
 import * as Errors from '../../types/errors.std.ts';
@@ -21,7 +21,7 @@ import { deleteAllMyStories } from '../../util/deleteAllMyStories.preload.ts';
 import { DurationInSeconds } from '../../util/durations/duration-in-seconds.std.ts';
 import { getConversation } from '../../util/getConversation.preload.ts';
 import { PhoneNumberDiscoverability } from '../../util/phoneNumberDiscoverability.std.ts';
-import * as universalExpireTimer from '../../util/universalExpireTimer.preload.ts';
+import * as universalExpireTimer from '../../util/universalExpireTimer.dom.ts';
 import { getAvatarVersion } from '../conversationDto.std.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';
 import type {

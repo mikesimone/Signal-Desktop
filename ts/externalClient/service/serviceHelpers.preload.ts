@@ -6,10 +6,10 @@ import type {
   LastMessageStatus,
   MessageAttributesType,
 } from '../../model-types.std.ts';
-import { DataReader } from '../../sql/Client.preload.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
-import { areWeAdmin } from '../../util/areWeAdmin.preload.ts';
-import { canSendDeleteForEveryone } from '../../util/canDeleteForEveryone.preload.ts';
+import { DataReader } from '../../sql/Client.dom.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { areWeAdmin } from '../../util/areWeAdmin.dom.ts';
+import { canSendDeleteForEveryone } from '../../util/canDeleteForEveryone.dom.ts';
 import {
   canEditMessage,
   isWithinMaxEdits,

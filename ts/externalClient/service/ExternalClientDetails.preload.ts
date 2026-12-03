@@ -3,7 +3,7 @@
 
 import { SignalService as Proto } from '../../protobuf/index.std.ts';
 import type { ConversationModel } from '../../models/conversations.preload.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import { getAvatar } from '../../util/avatarUtils.preload.ts';
 import { getSharedGroupNames } from '../../util/sharedGroupNames.dom.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';

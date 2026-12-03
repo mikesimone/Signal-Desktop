@@ -1,0 +1,38 @@
+# Upstream 8.40 dropped electron imports from preload files, so patch 0003/0004 reach the main process through window.IPC.
+--- a/ts/services/backups/index.preload.ts
++++ b/ts/services/backups/index.preload.ts
+@@ -873,7 +873,7 @@
+     const logId = 'backchannelImportLocalBackup';
+     try {
+       const config: { dir: string; key?: string; days: number } | null =
+-        await ipcRenderer.invoke('backchannel-local-import-config');
++        await window.IPC.backchannelLocalImportConfig();
+       if (!config) {
+         return false;
+       }
+--- a/ts/window.d.ts
++++ b/ts/window.d.ts
+@@ -110,6 +110,11 @@
+     filePath?: string;
+   }>;
+   saveHeapSnapshot: () => Promise<void>;
++  backchannelLocalImportConfig: () => Promise<{
++    dir: string;
++    key?: string;
++    days: number;
++  } | null>;
+   showOpenFolderDialog: (options?: {
+     useMainWindow?: boolean;
+     title?: string;
+--- a/ts/windows/main/phase0-sandbox.sandbox.ts
++++ b/ts/windows/main/phase0-sandbox.sandbox.ts
+@@ -78,6 +78,9 @@
+     return ipc.invoke('show-save-dialog', { defaultPath });
+   },
+   saveHeapSnapshot: () => ipc.invoke('save-heap-snapshot'),
++  // Backchannel (contrib/backchannel): the headless local-import settings from the main process.
++  backchannelLocalImportConfig: () =>
++    ipc.invoke('backchannel-local-import-config'),
+   showOpenFolderDialog: ({
+     useMainWindow = false,
+     title: dialogTitle,

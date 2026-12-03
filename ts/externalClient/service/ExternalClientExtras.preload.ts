@@ -14,7 +14,7 @@ import type { AttachmentType } from '../../types/Attachment.std.ts';
 import { isImageAttachment } from '../../util/Attachment.std.ts';
 import { getLocalAttachmentUrl } from '../../util/getLocalAttachmentUrl.std.ts';
 import { getLocalAvatarUrl } from '../../util/avatarUtils.preload.ts';
-import { isSignalConversation } from '../../util/isSignalConversation.dom.ts';
+import { isSignalConversation } from '../../util/isReservedConversation.dom.ts';
 import { getAvatarVersion } from '../conversationDto.std.ts';
 import { sendEditedMessage } from '../../util/sendEditedMessage.preload.ts';
 import { sendDeleteForEveryoneMessage } from '../../util/sendDeleteForEveryoneMessage.preload.ts';
@@ -23,8 +23,8 @@ import { applyDeleteAttachmentFromMessage } from '../../util/deleteForMe.preload
 import {
   getAddressableMessage,
   getConversationIdentifier,
-} from '../../util/syncIdentifiers.preload.ts';
-import { getMessageById } from '../../messages/getMessageById.preload.ts';
+} from '../../util/syncIdentifiers.dom.ts';
+import { getMessageById } from '../../messages/getMessageById.dom.ts';
 import { update as updateExpiringMessagesService } from '../../services/expiringMessagesDeletion.preload.ts';
 import { singleProtoJobQueue } from '../../jobs/singleProtoJobQueue.preload.ts';
 import { MessageSender } from '../../textsecure/SendMessage.preload.ts';

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createLogger } from '../../logging/log.std.ts';
-import { waitForEvent } from '../../shims/events.dom.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { waitForContactSyncComplete } from '../../services/contactSync.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import { sendSyncRequests } from '../../textsecure/syncRequests.preload.ts';
 import type { ConversationModel } from '../../models/conversations.preload.ts';
 import * as Errors from '../../types/errors.std.ts';
@@ -29,7 +29,7 @@ export async function syncContacts(): Promise<ServiceResultType> {
     return { ok: false, code: ErrorCode.PreconditionFailed };
   }
   try {
-    const complete = waitForEvent('contactSync:complete');
+    const complete = waitForContactSyncComplete();
     await Promise.all([sendSyncRequests(), complete]);
   } catch (error) {
     log.warn('syncContacts failed', Errors.toLogFormat(error));
@@ -66,7 +66,7 @@ export async function pullContactPhoto(
   lastPullAt = Date.now();
   const pulled = Promise.all([
     sendSyncRequests(),
-    waitForEvent('contactSync:complete'),
+    waitForContactSyncComplete(),
   ]).then(
     () => itemStorage.put('synced_at', Date.now()),
     error => log.warn('pullContactPhoto failed', Errors.toLogFormat(error))

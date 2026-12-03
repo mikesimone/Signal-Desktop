@@ -1,7 +1,7 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { DataReader } from '../../sql/Client.preload.ts';
+import { DataReader } from '../../sql/Client.dom.ts';
 import type { ClientSearchResultMessageType } from '../../sql/Interface.std.ts';
 import { getAllConversations } from '../../state/selectors/conversations.dom.ts';
 import * as Errors from '../../types/errors.std.ts';

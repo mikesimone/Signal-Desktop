@@ -12,13 +12,13 @@ import type { ConversationModel } from '../../models/conversations.preload.ts';
 import { SignalService as Proto } from '../../protobuf/index.std.ts';
 import { getCandidateContactsForNewGroup } from '../../state/selectors/conversations.dom.ts';
 import * as Errors from '../../types/errors.std.ts';
-import { DataWriter } from '../../sql/Client.preload.ts';
+import { DataWriter } from '../../sql/Client.dom.ts';
 import { computeGroupNameHash } from '../../util/Conversation.preload.ts';
 import {
   isMember,
   isMemberPending,
   isMemberRequestingToJoin,
-} from '../../util/groupMembershipUtils.preload.ts';
+} from '../../util/groupMembershipUtils.dom.ts';
 import { isAciString } from '../../util/isAciString.std.ts';
 import { isGroupV2 } from '../../util/whatTypeOfConversation.dom.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';
