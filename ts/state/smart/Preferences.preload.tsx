@@ -10,7 +10,7 @@ import type { MutableRefObject, JSX } from 'react';
 
 import { useItemsActions } from '../ducks/items.preload.ts';
 import { useChatColorsActions } from '../ducks/chatColors.preload.ts';
-import { useAccountActions } from '../ducks/account.preload.ts';
+import { useAccountActions } from '../ducks/account.dom.ts';
 import { useConversationsActions } from '../ducks/conversations.preload.ts';
 import {
   getConversationsWithCustomColorSelector,
@@ -24,6 +24,7 @@ import {
   getHasRegistrationLock,
   getHasSvrPin,
   getIsSvrPinPending,
+  getBackupMediaDownloadProgress,
   getItems,
   getNavTabsCollapsed,
   getPreferredLeftPaneWidth,
@@ -31,7 +32,7 @@ import {
 import {
   itemStorage,
   DEFAULT_AUTO_DOWNLOAD_ATTACHMENT,
-} from '../../textsecure/Storage.preload.ts';
+} from '../../textsecure/Storage.dom.ts';
 import {
   onHasStoriesDisabledChange,
   setPhoneNumberDiscoverability,
@@ -48,10 +49,10 @@ import {
   getUserNumber,
 } from '../selectors/user.std.ts';
 import { renderClearingDataView } from '../../shims/renderClearingDataView.preload.tsx';
-import OS from '../../util/os/osPreload.sandbox.ts';
+import OS from '../../util/os/osPreload.dom.ts';
 import { themeChanged } from '../../shims/themeChanged.dom.ts';
 import * as Settings from '../../types/Settings.std.ts';
-import * as universalExpireTimerUtil from '../../util/universalExpireTimer.preload.ts';
+import * as universalExpireTimerUtil from '../../util/universalExpireTimer.dom.ts';
 import {
   parseSystemTraySetting,
   shouldMinimizeToSystemTray,
@@ -69,7 +70,8 @@ import { PhoneNumberSharingMode } from '../../types/PhoneNumberSharingMode.std.t
 import { writeProfile } from '../../services/writeProfile.preload.ts';
 import { keyTransparency } from '../../services/keyTransparency.preload.ts';
 import { getConversation } from '../../util/getConversation.preload.ts';
-import { waitForEvent } from '../../shims/events.dom.ts';
+import { waitForContactSyncComplete } from '../../services/contactSync.preload.ts';
+import { onDeviceNameChanged } from '../../util/onDeviceNameChangeSync.preload.ts';
 import { DAY } from '../../util/durations/index.std.ts';
 import { sendSyncRequests } from '../../textsecure/syncRequests.preload.ts';
 import { SmartUpdateDialog } from './UpdateDialog.dom.tsx';
@@ -87,7 +89,7 @@ import { useNavActions } from '../ducks/nav.std.ts';
 import { NavTab } from '../../types/Nav.std.ts';
 import { renderToastManagerWithoutMegaphone } from './ToastManager.preload.tsx';
 import { useToastActions } from '../ducks/toast.dom.ts';
-import { DataReader, DataWriter } from '../../sql/Client.preload.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
 import { deleteAllMyStories } from '../../util/deleteAllMyStories.preload.ts';
 import { SmartPreferencesDonations } from './PreferencesDonations.preload.tsx';
 import { useDonationsActions } from '../ducks/donations.preload.ts';
@@ -116,10 +118,9 @@ import {
 import { getBackupKeyHash } from '../../services/backups/crypto.preload.ts';
 import { Emoji } from '../../axo/emoji.std.ts';
 import { AppProvider } from '../../windows/AppProvider.dom.tsx';
-import { useMegaphonesActions } from '../ducks/megaphones.preload.ts';
+import { useMegaphonesActions } from '../ducks/megaphones.dom.ts';
 import { DialogType } from '../../types/Dialogs.std.ts';
 import { getDefaultAudioPreference } from '../../types/Calling.std.ts';
-import { promptOSAuth } from '../../util/promptOSAuth.sandbox.ts';
 import {
   pauseBackupMediaDownload,
   resumeBackupMediaDownload,
@@ -129,7 +130,7 @@ import {
   STORAGE_KEY_DEFAULTS,
   type ZoomFactorType,
 } from '../../types/StorageKeys.std.ts';
-import { pinReminderService } from '../../services/pinReminder.preload.ts';
+import { pinReminderService } from '../../services/pinReminder.dom.ts';
 import { useGlobalModalActions } from '../ducks/globalModals.preload.ts';
 import { maybeUpdateRegistrationLock } from '../../util/registrationLock.preload.ts';
 import { disableSignalPin } from '../../util/disableSignalPin.preload.ts';
@@ -303,6 +304,9 @@ export function SmartPreferences(): JSX.Element | null {
   const i18n = useSelector(getIntl);
   const dialogType = useSelector(getUpdateDialogType);
   const items = useSelector(getItems);
+  const backupMediaDownloadProgress = useSelector(
+    getBackupMediaDownloadProgress
+  );
   const hasFailedStorySends = useSelector(getHasAnyFailedStorySends);
   const me = useSelector(getMe);
   const navTabsCollapsed = useSelector(getNavTabsCollapsed);
@@ -343,7 +347,7 @@ export function SmartPreferences(): JSX.Element | null {
       );
     }
 
-    const contactSyncComplete = waitForEvent('contactSync:complete');
+    const contactSyncComplete = waitForContactSyncComplete();
     return Promise.all([sendSyncRequests(), contactSyncComplete]);
   };
 
@@ -406,19 +410,17 @@ export function SmartPreferences(): JSX.Element | null {
   );
   useEffect(() => {
     let canceled = false;
-    const onDeviceNameChanged = () => {
+    const unsubscribe = onDeviceNameChanged(() => {
       const value = itemStorage.user.getDeviceName();
       if (canceled) {
         return;
       }
       setDeviceName(value);
-    };
-
-    window.Whisper.events.on('deviceNameChanged', onDeviceNameChanged);
+    });
 
     return () => {
       canceled = true;
-      window.Whisper.events.off('deviceNameChanged', onDeviceNameChanged);
+      unsubscribe();
     };
   }, []);
 
@@ -649,7 +651,6 @@ export function SmartPreferences(): JSX.Element | null {
     backupMediaDownloadCompletedBytes,
     backupMediaDownloadTotalBytes,
     attachmentDownloadManagerIdled,
-    backupMediaDownloadPaused,
   } = items;
 
   const emojiSkinToneDefault =
@@ -804,7 +805,7 @@ export function SmartPreferences(): JSX.Element | null {
       'badge-count-muted-conversations',
       STORAGE_KEY_DEFAULTS['badge-count-muted-conversations'],
       () => {
-        window.Whisper.events.emit('updateUnreadCount');
+        window.ConversationController.queueUnreadCountUpdate();
         const account =
           window.ConversationController.getOurConversationOrThrow();
         account.captureChange('badge-count-muted-conversations');
@@ -818,7 +819,7 @@ export function SmartPreferences(): JSX.Element | null {
         const account =
           window.ConversationController.getOurConversationOrThrow();
         account.captureChange('unreadCountBadgeType');
-        window.Whisper.events.emit('updateUnreadCount');
+        window.ConversationController.queueUnreadCountUpdate();
       }
     );
   const [hasHideMenuBar, onHideMenuBarChange] = createItemsAccess(
@@ -1103,7 +1104,8 @@ export function SmartPreferences(): JSX.Element | null {
         backupMediaDownloadStatus={{
           completedBytes: backupMediaDownloadCompletedBytes ?? 0,
           totalBytes: backupMediaDownloadTotalBytes ?? 0,
-          isPaused: Boolean(backupMediaDownloadPaused),
+          isPaused: backupMediaDownloadProgress.isPaused,
+          isPausedForCall: backupMediaDownloadProgress.isPausedForCall,
           isIdle: Boolean(attachmentDownloadManagerIdled),
         }}
         badge={badge}
@@ -1276,7 +1278,7 @@ export function SmartPreferences(): JSX.Element | null {
         }
         renderPreferencesLinkedDevicesPage={renderPreferencesLinkedDevicesPage}
         previouslyViewedBackupKeyHash={previouslyViewedBackupKeyHash}
-        promptOSAuth={promptOSAuth}
+        promptOSAuth={window.IPC.promptOSAuth}
         resetAllChatColors={resetAllChatColors}
         resetDefaultChatColor={resetDefaultChatColor}
         resolvedLocale={resolvedLocale}

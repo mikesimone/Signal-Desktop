@@ -8,7 +8,7 @@ import type {
   StickerType as StickerDBType,
   StickerPackType as StickerPackDBType,
 } from '../../sql/Interface.std.ts';
-import { DataReader, DataWriter } from '../../sql/Client.preload.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
 import type {
   ActionSourceType,
   StickerReferenceType,
@@ -23,7 +23,6 @@ import {
 import { drop } from '../../util/drop.std.ts';
 import { runStorageServiceUploadJob } from '../../services/storage.preload.ts';
 import { sendStickerPackSync } from '../../shims/textsecure.preload.ts';
-import { trigger } from '../../shims/events.dom.ts';
 import { ERASE_STORAGE_SERVICE } from './user.preload.ts';
 import type { EraseStorageServiceStateAction } from './user.preload.ts';
 import { noopAction, type NoopActionType } from './noop.std.ts';
@@ -52,6 +51,21 @@ const { omit, reject } = lodash;
 
 const { getRecentStickers } = DataReader;
 const { updateStickerLastUsed } = DataWriter;
+
+const packInstallFailedListeners = new Set<() => void>();
+
+export function onStickerPackInstallFailed(listener: () => void): () => void {
+  packInstallFailedListeners.add(listener);
+  return () => {
+    packInstallFailedListeners.delete(listener);
+  };
+}
+
+function notifyStickerPackInstallFailed(): void {
+  for (const listener of packInstallFailedListeners) {
+    listener();
+  }
+}
 
 // State
 
@@ -257,13 +271,12 @@ function stickerPackAdded(
 ): StickerPackAddedAction {
   const { status, attemptedStatus } = payload;
 
-  // We do this to trigger a toast, which is still done via Whisper.events
   if (
     status === 'error' &&
     attemptedStatus === 'installed' &&
     !options?.suppressError
   ) {
-    trigger('pack-install-failed');
+    notifyStickerPackInstallFailed();
   }
 
   return {
@@ -417,13 +430,12 @@ function stickerPackUpdated(
 ): StickerPackUpdatedAction {
   const { status, attemptedStatus } = patch;
 
-  // We do this to trigger a toast, which is still done via Whisper.events
   if (
     status === 'error' &&
     attemptedStatus === 'installed' &&
     !options?.suppressError
   ) {
-    trigger('pack-install-failed');
+    notifyStickerPackInstallFailed();
   }
 
   return {

@@ -401,15 +401,22 @@ function renderPreferencesLinkedDevicesPage() {
   return (
     <PreferencesLinkedDevicesPage
       cancelLinking={action('cancelLinking')}
+      contactSupport={async (...props) => action('contactSupport')(...props)}
       devices={[]}
+      goToQRCodeScanning={action('goToQRCodeScanning')}
       i18n={i18n}
       moveToChoosingTransferMessages={action('moveToChoosingTransferMessages')}
+      preferredCameraId={undefined}
       refreshDevices={action('refreshDevices')}
       removeDevice={action('removeDevice')}
       renameDevice={action('renameDevice')}
+      resolveTransferMessagesError={async (...args) => {
+        action('resolveTransferMessagesError')(...args);
+      }}
       sendInfoForLink={action('sendInfoForLink')}
       startLinking={action('startLinking')}
       theme={ThemeType.light}
+      viewDebugLog={action('viewDebugLog')}
       workflow={undefined}
     />
   );
@@ -1354,6 +1361,7 @@ BackupDetailsMediaDownloadActive.args = {
     completedBytes: 123_456_789,
     totalBytes: 987_654_321,
     isPaused: false,
+    isPausedForCall: false,
     isIdle: false,
   },
 };
@@ -1377,6 +1385,19 @@ BackupDetailsMediaDownloadPaused.args = {
     completedBytes: 123_456_789,
     totalBytes: 987_654_321,
     isPaused: true,
+    isPausedForCall: false,
+    isIdle: false,
+  },
+};
+
+export const BackupDetailsMediaDownloadPausedForCall = Template.bind({});
+BackupDetailsMediaDownloadPausedForCall.args = {
+  ...BackupDetailsMediaDownloadPaused.args,
+  backupMediaDownloadStatus: {
+    completedBytes: 123_456_789,
+    totalBytes: 987_654_321,
+    isPaused: false,
+    isPausedForCall: true,
     isIdle: false,
   },
 };

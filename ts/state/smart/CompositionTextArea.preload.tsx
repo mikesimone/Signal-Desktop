@@ -14,7 +14,7 @@ import {
   getPlatform,
   getUserConversationId,
 } from '../selectors/user.std.ts';
-import { useEmojisActions as useEmojiActions } from '../ducks/emojis.preload.ts';
+import { useEmojisActions as useEmojiActions } from '../ducks/emojis.dom.ts';
 import { useItemsActions } from '../ducks/items.preload.ts';
 import { getPreferredBadgeSelector } from '../selectors/badges.preload.ts';
 import { useComposerActions } from '../ducks/composer.preload.ts';
@@ -24,6 +24,8 @@ import { getConversationSelector } from '../selectors/conversations.dom.ts';
 export type SmartCompositionTextAreaProps = Pick<
   CompositionTextAreaProps,
   | 'bodyRanges'
+  | 'conversationId'
+  | 'sortedGroupMembers'
   | 'draftText'
   | 'isActive'
   | 'placeholder'

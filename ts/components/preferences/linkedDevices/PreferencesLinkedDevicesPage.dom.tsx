@@ -1,9 +1,10 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 
 import type { ReactNode } from 'react';
+import type { ThunkActionDispatch } from 'redux-thunk';
 
 import { I18n } from '../../I18n.dom.tsx';
 import { tw } from '../../../axo/tw.dom.tsx';
@@ -27,6 +28,13 @@ import { missingCaseError } from '../../../util/missingCaseError.std.ts';
 import { fromBase64 } from '../../../Bytes.std.ts';
 import { AxoAlertDialog } from '../../../axo/dialogs/AxoAlertDialog.dom.tsx';
 import { createLogger } from '../../../logging/log.std.ts';
+import { AxoCheckbox } from '../../../axo/AxoCheckbox.dom.tsx';
+import { openLinkInWebBrowser } from '../../../util/openLinkInWebBrowser.dom.ts';
+import { LINKED_DEVICES_URL } from '../../../types/support.std.ts';
+import { QrScanner } from '../../QrScanner.dom.tsx';
+import { linkDeviceRoute } from '../../../util/signalRoutes.std.ts';
+import { Environment, getEnvironment } from '../../../environment.std.ts';
+import { drop } from '../../../util/drop.std.ts';
 
 import type { LocalizerType } from '../../../types/I18N.std.ts';
 import type { ActionCreator } from '../../../state/types.std.ts';
@@ -34,7 +42,7 @@ import type {
   ChoosingTransferMessagesStage,
   LinkDeviceWorkflow,
   ScanningQRCodeStage,
-  TransferMessagesLinkingProgress,
+  TransferringMessagesStage,
 } from '../../../types/LinkedDevices.std.ts';
 import type { ThemeType } from '../../../types/Util.std.ts';
 import type {
@@ -43,11 +51,12 @@ import type {
   refreshDevices as doRefreshDevices,
   removeDevice as doRemoveDevice,
   renameDevice as doRenameDevice,
+  resolveTransferMessagesError as doResolveTransferMessagesError,
   sendInfoForLink as doSendInfoForLink,
   startLinking as doStartLinking,
+  goToQRCodeScanning as doGoToQRCodeScanning,
 } from '../../../state/ducks/linkedDevices.preload.ts';
 import type { LinkedDevice } from '../../../sql/Interface.std.ts';
-import { AxoCheckbox } from '../../../axo/AxoCheckbox.dom.tsx';
 
 const log = createLogger('PreferencesLinkedDevicesPage');
 
@@ -56,17 +65,24 @@ const DEVICE_NAME_MAX_GRAPHEMES = 50;
 
 export type Props = Readonly<{
   cancelLinking: ActionCreator<typeof doCancelLinking>;
+  contactSupport: (options: { shareDebugLog: boolean }) => Promise<void>;
   devices: ReadonlyArray<LinkedDevice> | undefined;
+  goToQRCodeScanning: ActionCreator<typeof doGoToQRCodeScanning>;
   i18n: LocalizerType;
   moveToChoosingTransferMessages: ActionCreator<
     typeof doMoveToChoosingTransferMessages
   >;
+  preferredCameraId: string | undefined;
   refreshDevices: ActionCreator<typeof doRefreshDevices>;
   removeDevice: ActionCreator<typeof doRemoveDevice>;
   renameDevice: ActionCreator<typeof doRenameDevice>;
+  resolveTransferMessagesError: ThunkActionDispatch<
+    typeof doResolveTransferMessagesError
+  >;
   sendInfoForLink: ActionCreator<typeof doSendInfoForLink>;
   startLinking: ActionCreator<typeof doStartLinking>;
   theme: ThemeType;
+  viewDebugLog: () => void;
   workflow: LinkDeviceWorkflow | undefined;
 }>;
 
@@ -74,15 +90,20 @@ type DeviceInfo = { id: number; name: string | null };
 
 export function PreferencesLinkedDevicesPage({
   cancelLinking,
+  contactSupport,
   devices,
+  goToQRCodeScanning,
   i18n,
   moveToChoosingTransferMessages,
+  preferredCameraId,
   refreshDevices,
   removeDevice,
   renameDevice,
+  resolveTransferMessagesError,
   sendInfoForLink,
   startLinking,
   theme,
+  viewDebugLog,
   workflow,
 }: Props): ReactNode {
   const [shouldShowLearnMoreDialog, setShouldShowLearnMoreDialog] =
@@ -115,6 +136,7 @@ export function PreferencesLinkedDevicesPage({
           cancelLinking={cancelLinking}
           sendInfoForLink={sendInfoForLink}
           moveToChoosingTransferMessages={moveToChoosingTransferMessages}
+          preferredCameraId={preferredCameraId}
           workflow={workflow}
         />
       );
@@ -131,16 +153,13 @@ export function PreferencesLinkedDevicesPage({
       if (workflow.willTransferMessages) {
         workflowDialog = (
           <TransferringMessagesProgressDialog
-            abortController={workflow.abortController}
             cancelLinking={cancelLinking}
             i18n={i18n}
-            progress={undefined}
           />
         );
       } else {
         workflowDialog = (
           <LinkingDeviceProgressDialog
-            abortController={workflow.abortController}
             cancelLinking={cancelLinking}
             i18n={i18n}
           />
@@ -151,16 +170,13 @@ export function PreferencesLinkedDevicesPage({
       if (workflow.transferMessagesData) {
         workflowDialog = (
           <TransferringMessagesProgressDialog
-            abortController={workflow.abortController}
             cancelLinking={cancelLinking}
             i18n={i18n}
-            progress={undefined}
           />
         );
       } else {
         workflowDialog = (
           <LinkingDeviceProgressDialog
-            abortController={workflow.abortController}
             cancelLinking={cancelLinking}
             i18n={i18n}
           />
@@ -174,29 +190,49 @@ export function PreferencesLinkedDevicesPage({
         if (error === 'not-enough-space') {
           workflowDialog = (
             <NotEnoughSpaceErrorDialog
-              cancelLinking={cancelLinking}
               i18n={i18n}
+              resolveTransferMessagesError={resolveTransferMessagesError}
+              workflow={workflow}
             />
           );
         } else if (error === 'failed-to-make-backup') {
-          workflowDialog = <FailedToMakeBackupErrorDialog i18n={i18n} />;
+          workflowDialog = (
+            <FailedToMakeBackupErrorDialog
+              i18n={i18n}
+              resolveTransferMessagesError={resolveTransferMessagesError}
+              workflow={workflow}
+              contactSupport={contactSupport}
+              viewDebugLog={viewDebugLog}
+            />
+          );
         } else if (error === 'failed-to-upload') {
-          workflowDialog = <FailedToUploadErrorDialog i18n={i18n} />;
+          workflowDialog = (
+            <FailedToUploadErrorDialog
+              resolveTransferMessagesError={resolveTransferMessagesError}
+              workflow={workflow}
+              i18n={i18n}
+            />
+          );
         } else {
           throw missingCaseError(error);
         }
       } else {
         workflowDialog = (
           <TransferringMessagesProgressDialog
-            abortController={workflow.abortController}
             cancelLinking={cancelLinking}
             i18n={i18n}
-            progress={workflow.progress}
           />
         );
       }
     } else if (stage === LinkDeviceWorkflowStage.Error) {
-      workflowDialog = <GenericErrorDialog i18n={i18n} />;
+      workflowDialog = (
+        <GenericErrorDialog
+          contactSupport={contactSupport}
+          goToQRCodeScanning={goToQRCodeScanning}
+          i18n={i18n}
+          viewDebugLog={viewDebugLog}
+        />
+      );
     } else {
       throw missingCaseError(stage);
     }
@@ -323,6 +359,7 @@ export function PreferencesLinkedDevicesPage({
                                 )}
                               </AxoDropdownMenu.Item>
                               <AxoDropdownMenu.Item
+                                variant="destructive"
                                 symbol="link-broken"
                                 onSelect={() => {
                                   setShouldShowConfirmingUnlinkDialog({
@@ -398,6 +435,7 @@ function ScanQRCodeDialog({
   i18n,
   cancelLinking,
   moveToChoosingTransferMessages,
+  preferredCameraId,
   sendInfoForLink,
   workflow,
 }: {
@@ -406,50 +444,25 @@ function ScanQRCodeDialog({
   moveToChoosingTransferMessages: ActionCreator<
     typeof doMoveToChoosingTransferMessages
   >;
+  preferredCameraId: string | undefined;
   sendInfoForLink: ActionCreator<typeof doSendInfoForLink>;
   workflow: ScanningQRCodeStage;
 }): ReactNode {
-  const [url, setURL] = useState('');
+  const [debugUrl, setDebugURL] = useState('');
   const [shouldShowQRCodeErrorDialog, setShouldShowQRCodeErrorDialog] =
     useState(false);
 
   const processURL = useCallback(
     (targetURL: string) => {
-      const logId = 'ScanQRCodeDialog';
-      const data = URL.parse(targetURL);
-
-      if (data?.protocol !== 'sgnl:') {
-        log.warn(`${logId}: Expected protocol 'sgnl:', got ${data?.protocol}`);
-        setShouldShowQRCodeErrorDialog(true);
-        return;
-      }
-      if (data?.host !== 'linkdevice') {
-        log.warn(`${logId}: Expected host 'linkdevice', got ${data?.host}`);
+      const result = linkDeviceRoute.fromUrl(targetURL);
+      if (result == null) {
+        log.warn('ScanQRCodeDialog: Not a valid link device URL');
         setShouldShowQRCodeErrorDialog(true);
         return;
       }
 
-      const address = data?.searchParams.get('uuid');
-      const publicKeyBase64 = data?.searchParams.get('pub_key');
-      const capabilitiesString = data?.searchParams.get('capabilities');
-
-      if (!address) {
-        log.warn(`${logId}: uuid field not provided`);
-        setShouldShowQRCodeErrorDialog(true);
-        return;
-      }
-      if (!publicKeyBase64) {
-        log.warn(`${logId}: pub_key field not provided`);
-        setShouldShowQRCodeErrorDialog(true);
-        return;
-      }
-      if (!capabilitiesString) {
-        log.warn(`${logId}: capabilities field not provided`);
-        setShouldShowQRCodeErrorDialog(true);
-        return;
-      }
-
-      const capabilities = capabilitiesString.split(',').filter(item => {
+      const { uuid, pubKey } = result.args;
+      const capabilities = result.args.capabilities.filter(item => {
         return (
           item === LinkedDeviceCapabilities.backup5 ||
           item === LinkedDeviceCapabilities.nopni ||
@@ -457,8 +470,8 @@ function ScanQRCodeDialog({
         );
       });
       const candidateDeviceInfo = {
-        address,
-        publicKey: fromBase64(publicKeyBase64),
+        address: uuid,
+        publicKey: fromBase64(pubKey),
         capabilities,
       };
 
@@ -495,53 +508,47 @@ function ScanQRCodeDialog({
         }
       }}
     >
-      <AxoDialog.Content size="lg" escape="cancel-is-destructive">
+      <AxoDialog.Content size="fit" escape="cancel-is-destructive">
         <AxoDialog.Header>
           <AxoDialog.Title>
             {i18n('icu:Preferences--LinkedDevices--ScanQRCodeDialog--title')}
           </AxoDialog.Title>
           <AxoDialog.Close />
         </AxoDialog.Header>
-        <AxoDialog.Body>
-          <div
-            className={tw(
-              'flex size-full flex-col items-center overflow-hidden'
-            )}
-          >
-            <div className={tw('mt-2 mb-7 text-center type-body-small')}>
+        <AxoDialog.StaticBody>
+          <AxoDialog.Description>
+            <p className={tw('mb-5 text-center')}>
               {i18n(
                 'icu:Preferences--LinkedDevices--ScanQRCodeDialog--description'
               )}
-            </div>
-            <div
-              className={tw(
-                'h-119.5 max-h-full w-131.5 max-w-full shrink grow rounded-3xl bg-surface-primary'
-              )}
+            </p>
+          </AxoDialog.Description>
+          <QrScanner
+            preferredCameraId={preferredCameraId}
+            onDetect={value => {
+              if (!shouldShowQRCodeErrorDialog) {
+                processURL(value);
+              }
+            }}
+          />
+          {getEnvironment() === Environment.Development && (
+            <form
+              className={tw('mt-3')}
+              onSubmit={event => {
+                event.preventDefault();
+                processURL(debugUrl);
+              }}
             >
-              <div>TODO: This is where the camera would display.</div>
-              <br />
-              <div>
-                TODO: For now, manually enter the sgnl:// URL, then press Enter.
-              </div>
-              <br />
-              <form
-                className={tw('max-w-full')}
-                onSubmit={event => {
-                  event.preventDefault();
-                  processURL(url);
-                }}
+              <AxoTextField.Root
+                maxBytes={512}
+                maxGraphemes={512}
+                onValueChange={setDebugURL}
+                value={debugUrl}
               >
-                <AxoTextField.Root
-                  maxBytes={512}
-                  maxGraphemes={512}
-                  onValueChange={newURL => setURL(newURL)}
-                  value={url}
-                >
-                  <AxoTextField.Input autoFocus placeholder="TODO: Enter URL" />
-                </AxoTextField.Root>
-              </form>
-            </div>
-          </div>
+                <AxoTextField.Input placeholder="sgnl://linkdevice?…" />
+              </AxoTextField.Root>
+            </form>
+          )}
           <AxoAlertDialog.Root
             open={shouldShowQRCodeErrorDialog}
             onOpenChange={open => {
@@ -566,7 +573,7 @@ function ScanQRCodeDialog({
               <AxoAlertDialog.Footer>
                 <AxoAlertDialog.Action
                   variant="subtle-secondary"
-                  onClick={() => cancelLinking()}
+                  onClick={cancelLinking}
                 >
                   {i18n('icu:cancel')}
                 </AxoAlertDialog.Action>
@@ -582,62 +589,149 @@ function ScanQRCodeDialog({
               </AxoAlertDialog.Footer>
             </AxoAlertDialog.Content>
           </AxoAlertDialog.Root>
-        </AxoDialog.Body>
+        </AxoDialog.StaticBody>
       </AxoDialog.Content>
     </AxoDialog.Root>
   );
 }
 
-function GenericErrorDialog({ i18n }: { i18n: LocalizerType }): ReactNode {
+function GenericErrorDialog({
+  contactSupport,
+  goToQRCodeScanning,
+  i18n,
+  viewDebugLog,
+}: {
+  contactSupport: (options: { shareDebugLog: boolean }) => Promise<void>;
+  goToQRCodeScanning: ActionCreator<typeof doGoToQRCodeScanning>;
+  i18n: LocalizerType;
+  viewDebugLog: () => void;
+}): ReactNode {
+  const [shouldShowContactSupportDialog, setShouldShowContactSupportDialog] =
+    useState(false);
+
   return (
-    <AxoDialog.Root open>
-      <AxoDialog.Content size="sm" escape="cancel-is-noop">
-        <AxoDialog.Header>
-          <AxoDialog.Title>
-            {i18n('icu:Preferences--LinkedDevices--GenericErrorDialog--title')}
-          </AxoDialog.Title>
-        </AxoDialog.Header>
-        <AxoDialog.Body>
-          <AxoDialog.Description>
-            <div className={tw('mb-2')}>
+    <>
+      <AxoDialog.Root
+        open
+        onOpenChange={isOpen => {
+          if (!isOpen) {
+            goToQRCodeScanning();
+          }
+        }}
+      >
+        <AxoDialog.Content size="sm" escape="cancel-is-noop">
+          <AxoDialog.Header>
+            <AxoDialog.Title>
               {i18n(
-                'icu:Preferences--LinkedDevices--GenericErrorDialog--description'
+                'icu:Preferences--LinkedDevices--GenericErrorDialog--title'
               )}
-            </div>
-          </AxoDialog.Description>
-        </AxoDialog.Body>
-        <AxoDialog.Footer>
-          <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
-            <AxoDialog.Action variant="strong-primary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--GenericErrorDialog--retry'
-              )}
-            </AxoDialog.Action>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--GenericErrorDialog--learn-more'
-              )}
-            </AxoDialog.Action>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--GenericErrorDialog--contact-support'
-              )}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
-        </AxoDialog.Footer>
-      </AxoDialog.Content>
-    </AxoDialog.Root>
+            </AxoDialog.Title>
+          </AxoDialog.Header>
+          <AxoDialog.Body>
+            <AxoDialog.Description>
+              <div className={tw('mb-2')}>
+                {i18n(
+                  'icu:Preferences--LinkedDevices--GenericErrorDialog--description'
+                )}
+              </div>
+            </AxoDialog.Description>
+          </AxoDialog.Body>
+          <AxoDialog.Footer>
+            <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
+              <AxoDialog.Action
+                variant="strong-primary"
+                onClick={() => goToQRCodeScanning()}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--GenericErrorDialog--retry'
+                )}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={() => {
+                  openLinkInWebBrowser(LINKED_DEVICES_URL);
+                }}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--GenericErrorDialog--learn-more'
+                )}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={() => setShouldShowContactSupportDialog(true)}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--GenericErrorDialog--contact-support'
+                )}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </AxoDialog.Footer>
+        </AxoDialog.Content>
+      </AxoDialog.Root>
+      <ContactSupportDialog
+        contactSupport={contactSupport}
+        i18n={i18n}
+        open={shouldShowContactSupportDialog}
+        setClosed={() => setShouldShowContactSupportDialog(false)}
+        viewDebugLog={viewDebugLog}
+      />
+    </>
   );
 }
+function useResolveTransferMessagesError(
+  resolveTransferMessagesError: ThunkActionDispatch<
+    typeof doResolveTransferMessagesError
+  >,
+  workflow: TransferringMessagesStage
+): {
+  resolving: 'continue' | 'relink' | undefined;
+  resolve: (resolution: 'continue' | 'relink') => void;
+} {
+  const [resolving, setResolving] = useState<'continue' | 'relink'>();
+
+  const resolve = useCallback(
+    (resolution: 'continue' | 'relink') => {
+      if (resolving) {
+        return;
+      }
+      setResolving(resolution);
+      drop(
+        // oxlint-disable-next-line promise/prefer-await-to-then
+        resolveTransferMessagesError({ resolution, workflow }).finally(() =>
+          setResolving(undefined)
+        )
+      );
+    },
+    [resolveTransferMessagesError, resolving, workflow]
+  );
+
+  return { resolving, resolve };
+}
 function NotEnoughSpaceErrorDialog({
-  cancelLinking,
   i18n,
+  resolveTransferMessagesError,
+  workflow,
 }: {
-  cancelLinking: ActionCreator<typeof doCancelLinking>;
   i18n: LocalizerType;
+  resolveTransferMessagesError: ThunkActionDispatch<
+    typeof doResolveTransferMessagesError
+  >;
+  workflow: TransferringMessagesStage;
 }): ReactNode {
+  const { resolving, resolve } = useResolveTransferMessagesError(
+    resolveTransferMessagesError,
+    workflow
+  );
+
   return (
-    <AxoDialog.Root open>
+    <AxoDialog.Root
+      open
+      onOpenChange={open => {
+        if (!open) {
+          resolve('relink');
+        }
+      }}
+    >
       <AxoDialog.Content size="sm" escape="cancel-is-noop">
         <AxoDialog.Header>
           <AxoDialog.Title>
@@ -657,7 +751,12 @@ function NotEnoughSpaceErrorDialog({
         </AxoDialog.Body>
         <AxoDialog.Footer>
           <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
-            <AxoDialog.Action variant="strong-primary" onClick={cancelLinking}>
+            <AxoDialog.Action
+              variant="strong-primary"
+              pending={resolving === 'relink'}
+              disabled={Boolean(resolving)}
+              onClick={() => resolve('relink')}
+            >
               {i18n('icu:ok')}
             </AxoDialog.Action>
           </AxoDialog.Actions>
@@ -667,60 +766,124 @@ function NotEnoughSpaceErrorDialog({
   );
 }
 function FailedToMakeBackupErrorDialog({
+  contactSupport,
   i18n,
+  resolveTransferMessagesError,
+  viewDebugLog,
+  workflow,
 }: {
+  contactSupport: (options: { shareDebugLog: boolean }) => Promise<void>;
   i18n: LocalizerType;
+  resolveTransferMessagesError: ThunkActionDispatch<
+    typeof doResolveTransferMessagesError
+  >;
+  viewDebugLog: () => void;
+  workflow: TransferringMessagesStage;
 }): ReactNode {
+  const [shouldShowContactSupportDialog, setShouldShowContactSupportDialog] =
+    useState(false);
+  const { resolving, resolve } = useResolveTransferMessagesError(
+    resolveTransferMessagesError,
+    workflow
+  );
+
   return (
-    <AxoDialog.Root open>
-      <AxoDialog.Content size="sm" escape="cancel-is-noop">
-        <AxoDialog.Header>
-          <AxoDialog.Title>
-            {i18n(
-              'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--title'
-            )}
-          </AxoDialog.Title>
-        </AxoDialog.Header>
-        <AxoDialog.Body>
-          <AxoDialog.Description>
-            <div className={tw('mb-2')}>
+    <>
+      <AxoDialog.Root
+        open
+        onOpenChange={isOpen => {
+          if (!isOpen) {
+            resolve('continue');
+          }
+        }}
+      >
+        <AxoDialog.Content size="sm" escape="cancel-is-noop">
+          <AxoDialog.Header>
+            <AxoDialog.Title>
               {i18n(
-                'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--description'
+                'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--title'
               )}
-            </div>
-          </AxoDialog.Description>
-        </AxoDialog.Body>
-        <AxoDialog.Footer>
-          <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
-            <AxoDialog.Action variant="strong-primary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--continue'
-              )}
-            </AxoDialog.Action>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--learn-more'
-              )}
-            </AxoDialog.Action>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
-              {i18n(
-                'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--contact-support'
-              )}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
-        </AxoDialog.Footer>
-      </AxoDialog.Content>
-    </AxoDialog.Root>
+            </AxoDialog.Title>
+          </AxoDialog.Header>
+          <AxoDialog.Body>
+            <AxoDialog.Description>
+              <div className={tw('mb-2')}>
+                {i18n(
+                  'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--description'
+                )}
+              </div>
+            </AxoDialog.Description>
+          </AxoDialog.Body>
+          <AxoDialog.Footer>
+            <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
+              <AxoDialog.Action
+                variant="strong-primary"
+                pending={resolving === 'continue'}
+                disabled={Boolean(resolving)}
+                onClick={() => resolve('continue')}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--continue'
+                )}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={() => {
+                  openLinkInWebBrowser(LINKED_DEVICES_URL);
+                }}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--learn-more'
+                )}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={() => setShouldShowContactSupportDialog(true)}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--FailedToMakeBackupDialog--contact-support'
+                )}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </AxoDialog.Footer>
+        </AxoDialog.Content>
+      </AxoDialog.Root>
+      <ContactSupportDialog
+        contactSupport={contactSupport}
+        i18n={i18n}
+        open={shouldShowContactSupportDialog}
+        setClosed={() => setShouldShowContactSupportDialog(false)}
+        viewDebugLog={viewDebugLog}
+      />
+    </>
   );
 }
 function FailedToUploadErrorDialog({
   i18n,
+  resolveTransferMessagesError,
+  workflow,
 }: {
   i18n: LocalizerType;
+  resolveTransferMessagesError: ThunkActionDispatch<
+    typeof doResolveTransferMessagesError
+  >;
+  workflow: TransferringMessagesStage;
 }): ReactNode {
+  const { resolving, resolve } = useResolveTransferMessagesError(
+    resolveTransferMessagesError,
+    workflow
+  );
+
   return (
-    <AxoDialog.Root open>
-      <AxoDialog.Content size="sm" escape="cancel-is-noop">
+    <AxoDialog.Root
+      open
+      onOpenChange={isOpen => {
+        if (!isOpen) {
+          resolve('relink');
+        }
+      }}
+    >
+      <AxoDialog.Content size="sm" escape="cancel-is-destructive">
         <AxoDialog.Header>
           <AxoDialog.Title>
             {i18n('icu:Preferences--LinkedDevices--FailedToUploadError--title')}
@@ -737,12 +900,22 @@ function FailedToUploadErrorDialog({
         </AxoDialog.Body>
         <AxoDialog.Footer>
           <AxoDialog.Actions width="fill" forceAlwaysBreakToSeparateLines>
-            <AxoDialog.Action variant="strong-primary" onClick={() => null}>
+            <AxoDialog.Action
+              variant="strong-primary"
+              pending={resolving === 'relink'}
+              disabled={Boolean(resolving)}
+              onClick={() => resolve('relink')}
+            >
               {i18n(
                 'icu:Preferences--LinkedDevices--FailedToUploadError--retry'
               )}
             </AxoDialog.Action>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
+            <AxoDialog.Action
+              variant="subtle-secondary"
+              pending={resolving === 'continue'}
+              disabled={Boolean(resolving)}
+              onClick={() => resolve('continue')}
+            >
               {i18n(
                 'icu:Preferences--LinkedDevices--FailedToUploadError--continue-no-transfer'
               )}
@@ -756,14 +929,31 @@ function FailedToUploadErrorDialog({
 
 /** @testexport */
 export function ContactSupportDialog({
+  contactSupport,
   i18n,
+  open,
+  setClosed,
+  viewDebugLog,
 }: {
   i18n: LocalizerType;
+  contactSupport: (options: { shareDebugLog: boolean }) => Promise<void>;
+  open: boolean;
+  setClosed: () => void;
+  viewDebugLog: () => void;
 }): ReactNode {
-  const [includeDebugLog, setIncludeDebugLog] = useState(true);
+  const debugLogCheckboxId = useId();
+  const [shareDebugLog, setShareDebugLog] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   return (
-    <AxoDialog.Root open>
+    <AxoDialog.Root
+      open={open}
+      onOpenChange={newOpen => {
+        if (!newOpen) {
+          setClosed();
+        }
+      }}
+    >
       <AxoDialog.Content size="md" escape="cancel-is-noop">
         <AxoDialog.Header>
           <AxoDialog.Title>
@@ -781,21 +971,22 @@ export function ContactSupportDialog({
           <div className={tw('mt-5 mb-7 flex items-center')}>
             <div className={tw('me-2')}>
               <AxoCheckbox.Root
-                checked={includeDebugLog}
-                onCheckedChange={checked => setIncludeDebugLog(checked)}
+                checked={shareDebugLog}
+                id={debugLogCheckboxId}
+                onCheckedChange={checked => setShareDebugLog(checked)}
                 variant="round"
               />
             </div>
-            <div className={tw('grow')}>
+            <label htmlFor={debugLogCheckboxId} className={tw('grow')}>
               {i18n(
                 'icu:Preferences--LinkedDevices--ContactSupportDialog--include-log-checkbox'
               )}
-            </div>
+            </label>
             <div>
               <AxoButton.Root
                 variant="subtle-secondary"
                 size="md"
-                onClick={() => null}
+                onClick={() => viewDebugLog()}
               >
                 {i18n(
                   'icu:Preferences--LinkedDevices--ContactSupportDialog--view'
@@ -806,12 +997,23 @@ export function ContactSupportDialog({
         </AxoDialog.Body>
         <AxoDialog.Footer>
           <AxoDialog.Actions>
-            <AxoDialog.Action variant="subtle-secondary" onClick={() => null}>
+            <AxoDialog.Action
+              variant="subtle-secondary"
+              onClick={() => setClosed()}
+            >
               {i18n(
                 'icu:Preferences--LinkedDevices--ContactSupportDialog--no-thanks'
               )}
             </AxoDialog.Action>
-            <AxoDialog.Action variant="strong-primary" onClick={() => null}>
+            <AxoDialog.Action
+              variant="strong-primary"
+              pending={isSharing}
+              onClick={async () => {
+                setIsSharing(true);
+                await contactSupport({ shareDebugLog });
+                setIsSharing(false);
+              }}
+            >
               <AxoSymbol.InlineGlyph symbol="open" label={null} />{' '}
               {i18n(
                 'icu:Preferences--LinkedDevices--ContactSupportDialog--contact-support'
@@ -938,56 +1140,21 @@ function ChooseTransferMessagesDialog({
 
 // TODO: it might be a good idea to pop a confirmation dialog if the user clicks cancel here
 function TransferringMessagesProgressDialog({
-  abortController,
   cancelLinking,
   i18n,
-  progress,
 }: {
-  abortController: AbortController;
   cancelLinking: ActionCreator<typeof doCancelLinking>;
   i18n: LocalizerType;
-  progress: TransferMessagesLinkingProgress;
 }): ReactNode {
-  let progressElements;
-  if (progress) {
-    const fractionComplete =
-      progress.totalBytes > 0 ? progress.currentBytes / progress.totalBytes : 0;
-
-    progressElements = (
-      <>
-        <div className={tw('mx-auto mb-4 w-82.5')}>
-          <ProgressBar
-            fractionComplete={fractionComplete}
-            isRTL={i18n.getLocaleDirection() === 'rtl'}
-          />
-        </div>
-        <div
-          className={tw(
-            'mb-1.5 text-center type-body-small font-semibold text-primary'
-          )}
-        >
-          {i18n(
-            'icu:Preferences--LinkedDevices--TransferringMessagesDialog--progress',
-            {
-              percentage: fractionComplete,
-            }
-          )}
-        </div>
-      </>
-    );
-  } else {
-    progressElements = (
-      <div className={tw('mx-auto mb-4 w-82.5')}>
-        <ProgressBar
-          fractionComplete={null}
-          isRTL={i18n.getLocaleDirection() === 'rtl'}
-        />
-      </div>
-    );
-  }
-
   return (
-    <AxoDialog.Root open>
+    <AxoDialog.Root
+      open
+      onOpenChange={isOpen => {
+        if (!isOpen) {
+          cancelLinking();
+        }
+      }}
+    >
       <AxoDialog.Content size="md" escape="cancel-is-destructive">
         <AxoDialog.Body>
           <div className={tw('text-center')}>
@@ -999,7 +1166,12 @@ function TransferringMessagesProgressDialog({
               </div>
             </AxoDialog.Title>
             <div className={tw('mt-6 mb-8')}>
-              {progressElements}
+              <div className={tw('mx-auto mb-4 w-82.5')}>
+                <ProgressBar
+                  fractionComplete={null}
+                  isRTL={i18n.getLocaleDirection() === 'rtl'}
+                />
+              </div>
               <AxoDialog.Description>
                 <p className={tw('type-body-small text-secondary')}>
                   {i18n(
@@ -1011,17 +1183,16 @@ function TransferringMessagesProgressDialog({
           </div>
         </AxoDialog.Body>
         <AxoDialog.Footer>
-          <AxoDialog.Actions>
-            <AxoDialog.Action
-              variant="subtle-secondary"
-              onClick={() => {
-                abortController.abort();
-                cancelLinking();
-              }}
-            >
-              {i18n('icu:cancel')}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
+          <div className={tw('mx-auto')}>
+            <AxoDialog.Actions>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={cancelLinking}
+              >
+                {i18n('icu:cancel')}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </div>
         </AxoDialog.Footer>
       </AxoDialog.Content>
     </AxoDialog.Root>
@@ -1029,11 +1200,9 @@ function TransferringMessagesProgressDialog({
 }
 
 function LinkingDeviceProgressDialog({
-  abortController,
   cancelLinking,
   i18n,
 }: {
-  abortController: AbortController;
   cancelLinking: ActionCreator<typeof doCancelLinking>;
   i18n: LocalizerType;
 }): ReactNode {
@@ -1046,7 +1215,14 @@ function LinkingDeviceProgressDialog({
   }, [setShouldShowProgress]);
 
   return (
-    <AxoDialog.Root open>
+    <AxoDialog.Root
+      open
+      onOpenChange={isOpen => {
+        if (!isOpen) {
+          cancelLinking();
+        }
+      }}
+    >
       <AxoDialog.Content size="md" escape="cancel-is-destructive">
         <AxoDialog.Body>
           <div className={tw('text-center')}>
@@ -1077,17 +1253,16 @@ function LinkingDeviceProgressDialog({
           </div>
         </AxoDialog.Body>
         <AxoDialog.Footer>
-          <AxoDialog.Actions>
-            <AxoDialog.Action
-              variant="subtle-secondary"
-              onClick={() => {
-                abortController.abort();
-                cancelLinking();
-              }}
-            >
-              {i18n('icu:cancel')}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
+          <div className={tw('mx-auto')}>
+            <AxoDialog.Actions>
+              <AxoDialog.Action
+                variant="subtle-secondary"
+                onClick={cancelLinking}
+              >
+                {i18n('icu:cancel')}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </div>
         </AxoDialog.Footer>
       </AxoDialog.Content>
     </AxoDialog.Root>
@@ -1107,6 +1282,9 @@ function EditDeviceNameDialog({
   setClosed: () => unknown;
   renameDevice: ActionCreator<typeof doRenameDevice>;
 }): ReactNode {
+  const [pending, setPending] = useState(false);
+  const [shouldShowErrorDialog, setShouldShowErrorDialog] = useState(false);
+
   const [name, setName] = useState(
     deviceName ??
       i18n('icu:Preferences--LinkedDevices--DeviceList--defaultName')
@@ -1114,71 +1292,120 @@ function EditDeviceNameDialog({
   const disabled = name === deviceName || !name;
 
   return (
-    <AxoDialog.Root
-      open={isNumber(deviceId)}
-      onOpenChange={newIsOpen => {
-        if (!newIsOpen) {
-          setClosed();
-        }
-      }}
-    >
-      <AxoDialog.Content size="md" escape="cancel-is-noop">
-        <AxoDialog.Header>
-          <AxoDialog.Title>
-            {i18n(
-              'icu:Preferences--LinkedDevices--EditDeviceNameDialog--title'
-            )}
-          </AxoDialog.Title>
-          <AxoDialog.Close />
-        </AxoDialog.Header>
-        <AxoDialog.Body>
-          <div className={tw('mt-3 mb-8')}>
-            <AxoTextField.Root
-              maxBytes={DEVICE_NAME_MAX_BYTES}
-              maxGraphemes={DEVICE_NAME_MAX_GRAPHEMES}
-              onValueChange={newName => setName(newName)}
-              value={name}
-            >
-              <AxoTextField.Input
-                autoFocus
-                autoComplete="new-password"
-                placeholder={i18n(
-                  'icu:StandaloneRegistration--CreatePIN--confirming--placeholder'
-                )}
-              />
-            </AxoTextField.Root>
-          </div>
-        </AxoDialog.Body>
-        <AxoDialog.Footer>
-          <AxoDialog.Actions>
-            <AxoDialog.Action variant="subtle-secondary" onClick={setClosed}>
-              {i18n('icu:cancel')}
-            </AxoDialog.Action>
-            <AxoDialog.Action
-              disabled={disabled}
-              variant="strong-primary"
-              onClick={() => {
-                if (!isNumber(deviceId)) {
-                  throw new Error(
-                    'EditDeviceNameDialog: deviceId is not a number!'
-                  );
-                }
-                if (name.length === 0) {
-                  throw new Error(
-                    'EditDeviceNameDialog: name was not provided!'
-                  );
-                }
+    <>
+      <AxoDialog.Root
+        open={isNumber(deviceId)}
+        onOpenChange={newIsOpen => {
+          if (!newIsOpen) {
+            setClosed();
+          }
+        }}
+      >
+        <AxoDialog.Content size="md" escape="cancel-is-noop">
+          <AxoDialog.Header>
+            <AxoDialog.Title>
+              {i18n(
+                'icu:Preferences--LinkedDevices--EditDeviceNameDialog--title'
+              )}
+            </AxoDialog.Title>
+            <AxoDialog.Close />
+          </AxoDialog.Header>
+          <AxoDialog.Body>
+            <div className={tw('mt-3 mb-8')}>
+              <AxoTextField.Root
+                maxBytes={DEVICE_NAME_MAX_BYTES}
+                maxGraphemes={DEVICE_NAME_MAX_GRAPHEMES}
+                onValueChange={newName => setName(newName)}
+                value={name}
+              >
+                <AxoTextField.Input
+                  autoFocus
+                  autoComplete="new-password"
+                  placeholder={i18n(
+                    'icu:StandaloneRegistration--CreatePIN--confirming--placeholder'
+                  )}
+                />
+              </AxoTextField.Root>
+            </div>
+          </AxoDialog.Body>
+          <AxoDialog.Footer>
+            <AxoDialog.Actions>
+              <AxoDialog.Action
+                disabled={pending}
+                variant="subtle-secondary"
+                onClick={setClosed}
+              >
+                {i18n('icu:cancel')}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                disabled={disabled}
+                pending={pending}
+                variant="strong-primary"
+                onClick={() => {
+                  if (!isNumber(deviceId)) {
+                    throw new Error(
+                      'EditDeviceNameDialog: deviceId is not a number!'
+                    );
+                  }
+                  if (name.length === 0) {
+                    throw new Error(
+                      'EditDeviceNameDialog: name was not provided!'
+                    );
+                  }
 
-                renameDevice(deviceId, name);
-                setClosed();
-              }}
+                  const onComplete = (status: 'error' | 'success') => {
+                    if (status === 'success') {
+                      setClosed();
+                    } else if (status === 'error') {
+                      setPending(false);
+                      setShouldShowErrorDialog(true);
+                    } else {
+                      throw missingCaseError(status);
+                    }
+                  };
+
+                  renameDevice({ id: deviceId, name, onComplete });
+                  setPending(true);
+                }}
+              >
+                {i18n('icu:done')}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </AxoDialog.Footer>
+        </AxoDialog.Content>
+      </AxoDialog.Root>
+      <AxoAlertDialog.Root
+        open={shouldShowErrorDialog}
+        onOpenChange={open => {
+          if (!open) {
+            setShouldShowErrorDialog(false);
+          }
+        }}
+      >
+        <AxoAlertDialog.Content escape="cancel-is-noop">
+          <AxoAlertDialog.Body>
+            <AxoAlertDialog.Title>
+              {i18n(
+                'icu:Preferences--LinkedDevices--EditDeviceNameDialog--ErrorDialog--title'
+              )}
+            </AxoAlertDialog.Title>
+            <AxoAlertDialog.Description>
+              {i18n(
+                'icu:Preferences--LinkedDevices--EditDeviceNameDialog--ErrorDialog--description'
+              )}
+            </AxoAlertDialog.Description>
+          </AxoAlertDialog.Body>
+          <AxoAlertDialog.Footer>
+            <AxoAlertDialog.Action
+              variant="strong-primary"
+              onClick={() => setShouldShowErrorDialog(false)}
             >
-              {i18n('icu:done')}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
-        </AxoDialog.Footer>
-      </AxoDialog.Content>
-    </AxoDialog.Root>
+              {i18n('icu:ok')}
+            </AxoAlertDialog.Action>
+          </AxoAlertDialog.Footer>
+        </AxoAlertDialog.Content>
+      </AxoAlertDialog.Root>
+    </>
   );
 }
 
@@ -1195,61 +1422,114 @@ function ConfirmUnlinkDialog({
   removeDevice: ActionCreator<typeof doRemoveDevice>;
   setClosed: () => unknown;
 }): ReactNode {
-  return (
-    <AxoDialog.Root
-      open={isNumber(deviceId)}
-      onOpenChange={newIsOpen => {
-        if (!newIsOpen) {
-          setClosed();
-        }
-      }}
-    >
-      <AxoDialog.Content size="sm" escape="cancel-is-noop">
-        <AxoDialog.Header>
-          <AxoDialog.Title>
-            {i18n(
-              'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--title',
-              {
-                name:
-                  deviceName ??
-                  i18n(
-                    'icu:Preferences--LinkedDevices--DeviceList--defaultName'
-                  ),
-              }
-            )}
-          </AxoDialog.Title>
-        </AxoDialog.Header>
-        <AxoDialog.Body>
-          {i18n(
-            'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--description'
-          )}
-        </AxoDialog.Body>
-        <AxoDialog.Footer>
-          <AxoDialog.Actions width="fill">
-            <AxoDialog.Action variant="subtle-secondary" onClick={setClosed}>
-              {i18n('icu:cancel')}
-            </AxoDialog.Action>
-            <AxoDialog.Action
-              variant="subtle-destructive"
-              onClick={() => {
-                if (!isNumber(deviceId)) {
-                  throw new Error(
-                    'ConfirmUnlinkDialog: deviceId is not a number!'
-                  );
-                }
+  const [pending, setPending] = useState(false);
+  const [shouldShowErrorDialog, setShouldShowErrorDialog] = useState(false);
 
-                removeDevice(deviceId, deviceName);
-                setClosed();
-              }}
-            >
+  return (
+    <>
+      <AxoDialog.Root
+        open={isNumber(deviceId)}
+        onOpenChange={newIsOpen => {
+          if (!newIsOpen) {
+            setClosed();
+          }
+        }}
+      >
+        <AxoDialog.Content size="sm" escape="cancel-is-noop">
+          <AxoDialog.Header>
+            <AxoDialog.Title>
               {i18n(
-                'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--unlinkButton'
+                'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--title',
+                {
+                  name:
+                    deviceName ??
+                    i18n(
+                      'icu:Preferences--LinkedDevices--DeviceList--defaultName'
+                    ),
+                }
               )}
-            </AxoDialog.Action>
-          </AxoDialog.Actions>
-        </AxoDialog.Footer>
-      </AxoDialog.Content>
-    </AxoDialog.Root>
+            </AxoDialog.Title>
+          </AxoDialog.Header>
+          <AxoDialog.Body>
+            {i18n(
+              'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--description'
+            )}
+          </AxoDialog.Body>
+          <AxoDialog.Footer>
+            <AxoDialog.Actions width="fill">
+              <AxoDialog.Action
+                disabled={pending}
+                variant="subtle-secondary"
+                onClick={setClosed}
+              >
+                {i18n('icu:cancel')}
+              </AxoDialog.Action>
+              <AxoDialog.Action
+                variant="subtle-destructive"
+                pending={pending}
+                onClick={() => {
+                  if (!isNumber(deviceId)) {
+                    throw new Error(
+                      'ConfirmUnlinkDialog: deviceId is not a number!'
+                    );
+                  }
+
+                  const onComplete = (status: 'error' | 'success') => {
+                    setPending(false);
+
+                    if (status === 'success') {
+                      setClosed();
+                    } else if (status === 'error') {
+                      setShouldShowErrorDialog(true);
+                    } else {
+                      throw missingCaseError(status);
+                    }
+                  };
+
+                  removeDevice({ id: deviceId, name: deviceName, onComplete });
+                  setPending(true);
+                }}
+              >
+                {i18n(
+                  'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--unlinkButton'
+                )}
+              </AxoDialog.Action>
+            </AxoDialog.Actions>
+          </AxoDialog.Footer>
+        </AxoDialog.Content>
+      </AxoDialog.Root>
+      <AxoAlertDialog.Root
+        open={shouldShowErrorDialog}
+        onOpenChange={open => {
+          if (!open) {
+            setShouldShowErrorDialog(false);
+          }
+        }}
+      >
+        <AxoAlertDialog.Content escape="cancel-is-noop">
+          <AxoAlertDialog.Body>
+            <AxoAlertDialog.Title>
+              {i18n(
+                'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--ErrorDialog--title'
+              )}
+            </AxoAlertDialog.Title>
+            <AxoAlertDialog.Description>
+              {i18n(
+                'icu:Preferences--LinkedDevices--ConfirmUnlinkDialog--ErrorDialog--description'
+              )}
+            </AxoAlertDialog.Description>
+          </AxoAlertDialog.Body>
+          <AxoAlertDialog.Footer>
+            <AxoAlertDialog.Action
+              variant="strong-primary"
+              onClick={() => setShouldShowErrorDialog(false)}
+            >
+              {i18n('icu:ok')}
+            </AxoAlertDialog.Action>
+          </AxoAlertDialog.Footer>
+        </AxoAlertDialog.Content>
+      </AxoAlertDialog.Root>
+    </>
   );
 }
 

@@ -77,15 +77,15 @@ import type { StorageAccessType } from '../types/Storage.d.ts';
 import { getRelativePath, createName } from '../util/attachmentPath.node.ts';
 import { isLinkAndSyncEnabled } from '../util/isLinkAndSyncEnabled.preload.ts';
 import { getMessageQueueTime } from '../util/getMessageQueueTime.std.ts';
-import { canAttemptRemoteBackupDownload } from '../util/isBackupEnabled.preload.ts';
+import { canAttemptRemoteBackupDownload } from '../util/isBackupEnabled.dom.ts';
 import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
-import { itemStorage } from './Storage.preload.ts';
+import { itemStorage } from './Storage.dom.ts';
 import { deriveAccessKeyFromProfileKey } from '../util/zkgroup.node.ts';
 import { wrappingAdd24 } from '../util/wrappingAdd.std.ts';
 import {
   markDone,
   everDone as registrationEverDone,
-} from '../util/registration.preload.ts';
+} from '../util/registration.dom.ts';
 import {
   isRelinkingToSameAccount as getIsRelinkingToSameAccount,
   isCleanStart as getIsCleanStart,
@@ -243,8 +243,10 @@ function getNextKeyId(
     return 1;
   }
 
+  const bytes = getRandomBytes(4);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // oxlint-disable-next-line no-bitwise
-  return Buffer.from(getRandomBytes(4)).readUint32LE(0) & 0xffffff;
+  return view.getUint32(0, true) & 0xffffff;
 }
 
 function kyberPreKeyToUploadSignedPreKey(

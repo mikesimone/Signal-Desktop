@@ -37,6 +37,7 @@ import {
   stringToMIMEType,
 } from '../types/MIME.std.ts';
 import { KEY_SET_LENGTH } from '../types/Crypto.std.ts';
+import { isMe } from '../util/whatTypeOfConversation.dom.ts';
 
 import type { ContactAvatarType } from '../types/Avatar.std.ts';
 import type { AttachmentType } from '../types/Attachment.std.ts';
@@ -146,19 +147,29 @@ class EncodeContactsStream extends Readable {
       return this._read();
     }
 
-    const aci = contact.getAci();
-    if (!aci) {
-      return this._read();
-    }
-
     drop(
       this.#queue.add(async () => {
-        const given = contact.get('systemGivenName');
-        const family = contact.get('systemFamilyName');
+        const aci = contact.getAci();
 
-        const fullName =
-          given && family ? `${given} ${family}` : given || family;
-        const avatar = contact.get('avatar');
+        let fullName: string | undefined;
+        if (isMe(contact.attributes) && !contact.get('systemGivenName')) {
+          const given = contact.get('profileName');
+          const family = contact.get('profileFamilyName');
+
+          fullName = given && family ? `${given} ${family}` : given || family;
+        } else {
+          const given = contact.get('systemGivenName');
+          const family = contact.get('systemFamilyName');
+
+          fullName = given && family ? `${given} ${family}` : given || family;
+        }
+
+        let avatar: ContactAvatarType | null | undefined;
+        if (isMe(contact.attributes) && !contact.get('avatar')) {
+          avatar = contact.get('profileAvatar');
+        } else {
+          avatar = contact.get('avatar');
+        }
 
         let avatarData: Uint8Array<ArrayBuffer> | undefined;
         let contentType = 'image/jpeg';
@@ -180,8 +191,8 @@ class EncodeContactsStream extends Readable {
 
         const details = Proto.ContactDetails.encode({
           number: contact.get('e164') ?? null,
-          aci,
-          aciBinary: toAciObject(aci).getRawUuidBytes(),
+          aci: aci ?? null,
+          aciBinary: aci ? toAciObject(aci).getRawUuidBytes() : null,
           name: fullName ?? null,
           avatar: Bytes.isNotEmpty(avatarData)
             ? {
@@ -247,14 +258,14 @@ export async function encodeContactsV2(
 
 // Note: exported only for testing
 export class ParseContactsTransform extends DelimitedStream {
-  protected override getTrailerSize(frame: Buffer<ArrayBuffer>): number {
+  protected override getTrailerSize(frame: Uint8Array<ArrayBuffer>): number {
     const contact = Proto.ContactDetails.decode(frame);
     return contact.avatar?.length ?? 0;
   }
 
   protected override async pushFrame(
-    frame: Buffer<ArrayBuffer>,
-    avatarData: Buffer<ArrayBuffer>
+    frame: Uint8Array<ArrayBuffer>,
+    avatarData: Uint8Array<ArrayBuffer>
   ): Promise<void> {
     const contact = Proto.ContactDetails.decode(frame);
 

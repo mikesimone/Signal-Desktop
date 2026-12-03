@@ -28,6 +28,7 @@ import {
 } from '../selectors/conversations.dom.ts';
 import { useChatFolderActions } from '../ducks/chatFolders.preload.ts';
 import { useComposerActions } from '../ducks/composer.preload.ts';
+import { onStickerPackInstallFailed } from '../ducks/stickers.preload.ts';
 
 function renderConversationView(props: SmartConversationViewProps) {
   return <SmartConversationView {...props} />;
@@ -102,29 +103,16 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
   ]);
 
   useEffect(() => {
-    // Close current opened conversation to reload the group information once linked.
-    function unload() {
-      if (!lastOpenedConversationId.current) {
-        return;
-      }
-      void onConversationClosed(
-        lastOpenedConversationId.current,
-        'force unload requested'
-      );
-    }
-
     function packInstallFailed() {
       showToast({ toastType: ToastType.StickerPackInstallFailed });
     }
 
-    window.Whisper.events.on('pack-install-failed', packInstallFailed);
-    window.Whisper.events.on('setupAsNewDevice', unload);
+    const unsubscribe = onStickerPackInstallFailed(packInstallFailed);
 
     return () => {
-      window.Whisper.events.off('pack-install-failed', packInstallFailed);
-      window.Whisper.events.off('setupAsNewDevice', unload);
+      unsubscribe();
     };
-  }, [onConversationClosed, showToast]);
+  }, [showToast]);
 
   useEffect(() => {
     if (!selectedConversationId) {

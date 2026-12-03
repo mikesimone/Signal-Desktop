@@ -4,7 +4,7 @@
 import type { CallSummary } from '@signalapp/ringrtc';
 import type { ReadonlyDeep } from 'type-fest';
 import { v7 as generateUuid } from 'uuid';
-import OS from '../../util/os/osMain.node.ts';
+import OS from '../../util/os/osPreload.dom.ts';
 import type { ExplodePromiseResultType } from '../../util/explodePromise.std.ts';
 import type {
   GroupV2PendingMemberType,
@@ -58,25 +58,25 @@ import type { LocalizerType } from '../../types/I18N.std.ts';
 import { linkCallRoute } from '../../util/signalRoutes.std.ts';
 import type { StartCallData } from '../../components/ConfirmLeaveCallModal.dom.tsx';
 import type { CallQualitySurvey } from '../../types/CallQualitySurvey.std.ts';
-import { getMessageById } from '../../messages/getMessageById.preload.ts';
+import { getMessageById } from '../../messages/getMessageById.dom.ts';
 import type { TapToViewNotAvailableModalData } from '../../components/TapToViewNotAvailableModal.dom.tsx';
 import type { BackfillFailureModalKind } from '../../components/BackfillFailureModal.dom.tsx';
 import type { SmartDraftGifMessageSendModalProps } from '../smart/DraftGifMessageSendModal.preload.tsx';
-import { onCriticalIdlePrimaryDeviceModalDismissed } from '../../util/handleServerAlerts.preload.ts';
+import { onCriticalIdlePrimaryDeviceModalDismissed } from '../../util/handleServerAlerts.dom.ts';
 import type { PinMessageDialogData } from '../smart/PinMessageDialog.preload.tsx';
 import type {
   ActionCreator,
   AsyncStateThunk,
   SyncStateThunk,
 } from '../types.std.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import type { ErrorModalDataProps } from '../../components/ErrorModal.dom.tsx';
 import { isDownloadableOrBackfillable } from '../../util/downloadAttachment.preload.ts';
 import { backupsService } from '../../services/backups/index.preload.ts';
 import { getHasMediaBackups } from '../selectors/items.dom.ts';
 import { registrationJobQueue } from '../../jobs/registrationJobQueue.preload.ts';
 import { toLogFormat } from '../../types/errors.std.ts';
-import { pinReminderService } from '../../services/pinReminder.preload.ts';
+import { pinReminderService } from '../../services/pinReminder.dom.ts';
 import { drop } from '../../util/drop.std.ts';
 import { showToast, type ToastActionType } from './toast.dom.ts';
 import { ToastType } from '../../types/Toast.std.ts';

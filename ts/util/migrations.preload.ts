@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Readable } from 'node:stream';
-import { Buffer } from 'node:buffer';
 import {
   CURRENT_ATTACHMENT_VERSION,
   readAndDecryptDataFromDisk,
@@ -17,7 +16,6 @@ import {
   createAbsolutePathGetter,
   createPlaintextReader,
   createWriterForNew,
-  createDoesExist,
   getUnusedFilename,
   saveAttachmentToDisk,
   copyIntoAttachmentsDirectory,
@@ -31,7 +29,7 @@ import {
   processNewAttachment as doProcessNewAttachment,
   processNewSticker as doProcessNewSticker,
   upgradeSchema,
-} from '../types/Message2.preload.ts';
+} from '../types/Message2.dom.ts';
 import type {
   AttachmentType,
   AddressableAttachmentType,
@@ -39,8 +37,9 @@ import type {
 } from '../types/Attachment.std.ts';
 import type { MessageAttachmentType } from '../types/AttachmentDownload.std.ts';
 import type { MessageAttributesType } from '../model-types.std.ts';
+import * as Bytes from '../Bytes.std.ts';
 import { createLogger } from '../logging/log.std.ts';
-import { itemStorage } from '../textsecure/Storage.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 import {
   ATTACHMENTS_PATH,
   STICKERS_PATH,
@@ -51,9 +50,10 @@ import {
   DOWNLOADS_PATH,
   MEGAPHONES_PATH,
 } from './basePaths.preload.ts';
-import { DataReader } from '../sql/Client.preload.ts';
+import { DataReader } from '../sql/Client.dom.ts';
 import { getExistingAttachmentDataForReuse } from './attachments/deduplicateAttachment.preload.ts';
 import { getPlaintextHashForInMemoryAttachment } from '../AttachmentCrypto.node.ts';
+import { getLocalAttachmentUrl } from './getLocalAttachmentUrl.std.ts';
 
 const logger = createLogger('migrations');
 
@@ -130,7 +130,13 @@ export const maybeDeleteAttachmentFile = async (
 
 export const writeNewAttachmentData =
   createEncryptedWriterForNew(ATTACHMENTS_PATH);
-export const doesAttachmentExist = createDoesExist(ATTACHMENTS_PATH);
+export async function doesAttachmentExist(
+  relativePath: string
+): Promise<boolean> {
+  const url = getLocalAttachmentUrl({ path: relativePath });
+  const response = await fetch(url, { method: 'HEAD' });
+  return response.ok;
+}
 
 export const writeNewStickerData = createEncryptedWriterForNew(STICKERS_PATH);
 export const deleteSticker = createDeleter(STICKERS_PATH);
@@ -187,7 +193,7 @@ export async function writeNewDraftStream(
     plaintextHash: encrypted.plaintextHash,
     path: encrypted.path,
     size,
-    localKey: Buffer.from(keys).toString('base64'),
+    localKey: Bytes.toBase64(keys),
   };
 }
 

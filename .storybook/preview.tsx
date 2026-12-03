@@ -106,12 +106,6 @@ const mockStore: Store<StateType> = createStore(
 // oxlint-disable-next-line
 const noop = () => {};
 
-window.Whisper ??= {};
-window.Whisper.events = {
-  on: noop,
-  off: noop,
-};
-
 window.SignalContext = {
   i18n,
 
@@ -172,6 +166,7 @@ window.SignalContext = {
 
 window.ConversationController ??= {};
 window.ConversationController.isSignalConversationId = () => false;
+window.ConversationController.isReservedConversationId = () => false;
 window.ConversationController.onConvoMessageMount = noop;
 window.reduxStore = mockStore;
 window.Signal = {

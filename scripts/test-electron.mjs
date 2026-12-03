@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import crypto from 'node:crypto';
 import z from 'zod';
 import split2 from 'split2';
+import { CircularBuffer } from 'cirbuf';
 import logSymbols from 'log-symbols';
 import { unreachable } from './utils/assert.mjs';
 import { SECOND } from './utils/durations.mjs';
@@ -38,7 +39,10 @@ const ELECTRON = join(
 );
 
 const MAX_RETRIES = 3;
+const STDERR_TAIL_LINES = 200;
 const RETRIABLE_SIGNALS = ['SIGBUS'];
+// Counted from the first test result because cold startup can take over 60s
+const NO_PROGRESS_TIMEOUT = 60 * SECOND;
 
 const failureSchema = z.object({
   type: z.literal('fail'),
@@ -122,6 +126,30 @@ async function launchElectron(worker, attempt) {
     }
   });
 
+  /** @type {CircularBuffer<string>} */
+  const stderrTail = new CircularBuffer(STDERR_TAIL_LINES);
+  proc.stderr.pipe(split2()).on('data', line => {
+    stderrTail.push(line);
+  });
+
+  let stalled = false;
+  /** @type {NodeJS.Timeout | undefined} */
+  let noProgressTimer;
+  function resetNoProgressTimer() {
+    clearTimeout(noProgressTimer);
+    noProgressTimer = setTimeout(() => {
+      stalled = true;
+      console.error(
+        `\nElectron ${worker} reported no new test results for ` +
+          `${NO_PROGRESS_TIMEOUT / SECOND}s, killing it`
+      );
+      proc.kill('SIGKILL');
+      // Leftover Electron helpers would otherwise keep this script running
+      proc.stdout.destroy();
+      proc.stderr.destroy();
+    }, NO_PROGRESS_TIMEOUT);
+  }
+
   let pass = 0;
   /** @type {Array<Failure>} */
   const failures = [];
@@ -153,6 +181,7 @@ async function launchElectron(worker, attempt) {
             }
 
             const event = eventSchema.parse(JSON.parse(match[1]));
+            resetNoProgressTimer();
             if (event.type === 'pass') {
               pass += 1;
 
@@ -180,11 +209,16 @@ async function launchElectron(worker, attempt) {
       ),
     ]);
   } catch (error) {
-    if (exitSignal && RETRIABLE_SIGNALS.includes(exitSignal)) {
+    console.error(
+      `\nElectron ${worker} stderr (last ${STDERR_TAIL_LINES} lines):`
+    );
+    console.error(stderrTail.toArray().join('\n'));
+    if (stalled || (exitSignal && RETRIABLE_SIGNALS.includes(exitSignal))) {
       return await launchElectron(worker, attempt + 1);
     }
     throw error;
   } finally {
+    clearTimeout(noProgressTimer);
     try {
       if (failures.length) {
         const artifactsDir = await makeArtifactsDir();

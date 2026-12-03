@@ -88,13 +88,16 @@ import { isNotNil } from '../../util/isNotNil.std.ts';
 import {
   canSendDeleteForEveryone,
   canRetrySendDeleteForEveryone,
-} from '../../util/canDeleteForEveryone.preload.ts';
+} from '../../util/canDeleteForEveryone.dom.ts';
 import { isAdminDeleteSendEnabled } from '../../util/isAdminDeleteEnabled.dom.ts';
 import { isPrivateReplySendEnabled } from '../../util/isPrivateReplySendEnabled.dom.ts';
 import { isGroupV2 } from '../../util/whatTypeOfConversation.dom.ts';
 import { isConversationUnregistered } from '../../util/isConversationUnregistered.std.ts';
 import { isAciString } from '../../util/isAciString.std.ts';
-import { isSignalConversation } from '../../util/isSignalConversation.dom.ts';
+import {
+  isSignalConversation,
+  isReservedConversation,
+} from '../../util/isReservedConversation.dom.ts';
 import * as iterables from '../../util/iterables.std.ts';
 import { strictAssert } from '../../util/assert.std.ts';
 import { canEditMessage } from '../../util/canEditMessage.dom.ts';
@@ -171,10 +174,18 @@ import {
   getTitle,
   getNumber,
   renderNumber,
-} from '../../util/getTitle.preload.ts';
+} from '../../util/getTitle.dom.ts';
 import { getMessageSentTimestamp } from '../../util/getMessageSentTimestamp.std.ts';
 import type { CallHistorySelectorType } from './callHistory.std.ts';
-import { CallMode, CallDirection } from '../../types/CallDisposition.std.ts';
+import {
+  CallMode,
+  CallDirection,
+  GroupCallStatus,
+} from '../../types/CallDisposition.std.ts';
+import type {
+  CallHistoryDetails,
+  CallStatus,
+} from '../../types/CallDisposition.std.ts';
 import { getCallIdFromEra } from '../../util/callDisposition.preload.ts';
 import { LONG_MESSAGE } from '../../types/MIME.std.ts';
 import type { MessageRequestResponseNotificationData } from '../../components/conversation/MessageRequestResponseNotification.dom.tsx';
@@ -183,6 +194,7 @@ import type { PollTerminateNotificationDataType } from '../../components/convers
 import { Emoji } from '../../axo/emoji.std.ts';
 import { isDownloadableOrBackfillable } from '../../util/downloadAttachment.preload.ts';
 import type { TargetedMessageSource } from '../ducks/conversationsEnums.std.ts';
+import type { GroupCallPeekInfoType } from '../ducks/calling.preload.ts';
 import { formatEmbeddedContactForUI } from '../../util/sharedContact.std.ts';
 import type { ResolveSharedContactType } from './sharedContact.dom.ts';
 import { getResolveSharedContactSelector } from './sharedContact.dom.ts';
@@ -1817,6 +1829,35 @@ const emptyCallNotification: CallingNotificationType = {
   expirationStartTimestamp: null,
 };
 
+const POSSIBLY_ONGOING_GROUP_CALL_STATUSES: ReadonlySet<CallStatus> = new Set([
+  GroupCallStatus.GenericGroupCall,
+  GroupCallStatus.OutgoingRing,
+  GroupCallStatus.Ringing,
+  GroupCallStatus.Joined,
+  GroupCallStatus.Accepted,
+]);
+
+function isGroupCallEnded({
+  callHistory,
+  peekInfo,
+  callIdAwaitingPeek,
+}: {
+  callHistory: Pick<CallHistoryDetails, 'callId' | 'status'>;
+  peekInfo: GroupCallPeekInfoType | undefined;
+  callIdAwaitingPeek: string | undefined;
+}): boolean {
+  if (
+    callHistory.callId === callIdAwaitingPeek &&
+    POSSIBLY_ONGOING_GROUP_CALL_STATUSES.has(callHistory.status)
+  ) {
+    return false;
+  }
+
+  const peekedCallId =
+    peekInfo?.eraId != null ? getCallIdFromEra(peekInfo.eraId) : null;
+  return callHistory.callId !== peekedCallId || !peekInfo?.deviceCount;
+}
+
 export function getPropsForCallHistory(
   message: MessageWithUIFieldsType,
   {
@@ -1882,10 +1923,6 @@ export function getPropsForCallHistory(
     );
   }
 
-  const conversationCallId =
-    conversationCall?.peekInfo?.eraId != null &&
-    getCallIdFromEra(conversationCall.peekInfo.eraId);
-
   const deviceCount = conversationCall?.peekInfo?.deviceCount ?? 0;
   const maxDevices = conversationCall?.peekInfo?.maxDevices ?? Infinity;
 
@@ -1893,7 +1930,11 @@ export function getPropsForCallHistory(
     callHistory,
     callCreator,
     activeConversationId,
-    groupCallEnded: callId !== conversationCallId || deviceCount === 0,
+    groupCallEnded: isGroupCallEnded({
+      callHistory,
+      peekInfo: conversationCall?.peekInfo,
+      callIdAwaitingPeek: conversationCall?.callIdAwaitingPeek,
+    }),
     deviceCount,
     maxDevices,
     isSelectMode,
@@ -2443,7 +2484,7 @@ function canReplyOrReact(
     return false;
   }
 
-  if (isSignalConversation(conversation)) {
+  if (isReservedConversation(conversation)) {
     return false;
   }
 
@@ -2817,7 +2858,7 @@ export function canForward(message: ReadonlyMessageAttributesType): boolean {
 }
 
 export function canPinMessages(conversation: ConversationType): boolean {
-  if (isSignalConversation(conversation)) {
+  if (isReservedConversation(conversation)) {
     return false;
   }
   return (

@@ -66,7 +66,7 @@ import {
 } from '../types/ServiceId.std.ts';
 import { normalizeAci } from '../util/normalizeAci.std.ts';
 import { isAciString } from '../util/isAciString.std.ts';
-import { isSignalServiceId } from '../types/SignalConversation.std.ts';
+import { isReservedServiceId } from '../types/ReservedConversations.std.ts';
 import { calling } from '../services/calling.preload.ts';
 import { retryPlaceholders } from '../services/retryPlaceholders.std.ts';
 import * as Errors from '../types/errors.std.ts';
@@ -88,7 +88,7 @@ import type { EventHandler } from './EventTarget.std.ts';
 import EventTarget from './EventTarget.std.ts';
 import type { IncomingWebSocketRequest } from './WebsocketResources.preload.ts';
 import { ServerRequestType } from './WebsocketResources.preload.ts';
-import { itemStorage, type Storage } from './Storage.preload.ts';
+import { itemStorage, type Storage } from './Storage.dom.ts';
 import { accountManager } from './AccountManager.preload.ts';
 import { WarnOnlyError } from './Errors.std.ts';
 import * as Bytes from '../Bytes.std.ts';
@@ -154,12 +154,12 @@ import { createLogger } from '../logging/log.std.ts';
 import { diffArraysAsSets } from '../util/diffArraysAsSets.std.ts';
 import { generateBlurHash } from '../util/generateBlurHash.std.ts';
 import { TEXT_ATTACHMENT } from '../types/MIME.std.ts';
-import type { SendTypesType } from '../util/handleMessageSend.preload.ts';
+import type { SendTypesType } from '../util/handleMessageSend.dom.ts';
 import { getStoriesBlocked } from '../util/stories.preload.ts';
 import { isNotNil } from '../util/isNotNil.std.ts';
 import { chunk } from '../util/iterables.std.ts';
 import { inspectUnknownFieldTags } from '../util/inspectProtobufs.std.ts';
-import { incrementMessageCounter } from '../util/incrementMessageCounter.preload.ts';
+import { incrementMessageCounter } from '../util/incrementMessageCounter.dom.ts';
 import { filterAndClean } from '../util/BodyRange.node.ts';
 import {
   getCallEventForProto,
@@ -2144,7 +2144,7 @@ export default class MessageReceiver
     const message = this.#processDecrypted(envelope, msg);
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
       return;
@@ -2445,7 +2445,7 @@ export default class MessageReceiver
     );
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
       return;
@@ -2563,7 +2563,7 @@ export default class MessageReceiver
     }
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
       return;
@@ -3240,7 +3240,7 @@ export default class MessageReceiver
     const message = this.#processDecrypted(envelope, editMessage.dataMessage);
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
       return;
@@ -4379,7 +4379,7 @@ export default class MessageReceiver
       }
 
       // Older desktops might send the release note serviceId incorrectly
-      acis = acis.filter(aci => !isSignalServiceId(aci));
+      acis = acis.filter(aci => !isReservedServiceId(aci));
 
       const { added, removed } = diffArraysAsSets(
         previous.map(item => item.serviceId),

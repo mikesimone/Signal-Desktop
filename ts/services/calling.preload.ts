@@ -1,11 +1,11 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ipcRenderer } from 'electron';
 import type {
   AudioDevice,
   AudioDeviceList,
   CallId,
+  CallSettings,
   CallSummary,
   DeviceId,
   GroupCallObserver,
@@ -119,7 +119,7 @@ import {
   makeSfuRequest,
 } from '../textsecure/WebAPI.preload.ts';
 import { missingCaseError } from '../util/missingCaseError.std.ts';
-import { getNotifyWhileMutedForConversation } from '../util/notifyWhileMuted.preload.ts';
+import { getNotifyWhileMutedForConversation } from '../util/notifyWhileMuted.dom.ts';
 import { normalizeGroupCallTimestamp } from '../util/ringrtc/normalizeGroupCallTimestamp.std.ts';
 import { requestCameraPermissions } from '../util/callingPermissions.dom.ts';
 import {
@@ -138,13 +138,13 @@ import {
 import { callingMessageToProto } from '../util/callingMessageToProto.node.ts';
 import { requestMicrophonePermissions } from '../util/requestMicrophonePermissions.dom.ts';
 import { SignalService as Proto } from '../protobuf/index.std.ts';
-import { DataReader, DataWriter } from '../sql/Client.preload.ts';
+import { DataReader, DataWriter } from '../sql/Client.dom.ts';
 import {
   notificationService,
   NotificationSetting,
   FALLBACK_NOTIFICATION_TITLE,
   shouldSaveNotificationAvatarToDisk,
-} from './notifications.preload.ts';
+} from './notifications.dom.ts';
 import { createLogger } from '../logging/log.std.ts';
 import { assertDev, strictAssert } from '../util/assert.std.ts';
 import {
@@ -171,7 +171,7 @@ import { isNormalNumber } from '../util/isNormalNumber.std.ts';
 import type { AciString, ServiceIdString } from '../types/ServiceId.std.ts';
 import { isServiceIdString, isPniString } from '../types/ServiceId.std.ts';
 import { NotificationType } from '../types/notifications.std.ts';
-import { isSignalConnection } from '../util/getSignalConnections.preload.ts';
+import { isSignalConnection } from '../util/getSignalConnections.dom.ts';
 import { toAdminKeyBytes } from '../util/callLinks.std.ts';
 import {
   getRoomIdFromRootKey,
@@ -185,14 +185,15 @@ import {
 } from '../jobs/conversationJobQueue.preload.ts';
 import type { CallLinkType, CallLinkStateType } from '../types/CallLink.std.ts';
 import { CallLinkRestrictions } from '../types/CallLink.std.ts';
-import { getConversationIdForLogging } from '../util/idForLogging.preload.ts';
+import { getConversationIdForLogging } from '../util/idForLogging.dom.ts';
 import { sendCallLinkUpdateSync } from '../util/sendCallLinkUpdateSync.preload.ts';
 import { createIdenticon } from '../util/createIdenticon.preload.tsx';
 import { getColorForCallLink } from '../util/getColorForCallLink.std.ts';
 import { sleep } from '../util/sleep.std.ts';
-import OS from '../util/os/osMain.node.ts';
+import OS from '../util/os/osPreload.dom.ts';
 import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
-import { itemStorage } from '../textsecure/Storage.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
+import { onUserChanged } from '../textsecure/storage/User.std.ts';
 import { CallQualitySurvey } from '../types/CallQualitySurvey.std.ts';
 import {
   isCallFailure,
@@ -642,8 +643,13 @@ class CallingClass {
 
     this.#_sfuUrl = sfuUrl;
 
+    const smartFlushing = RemoteConfig.getValue(
+      'desktop.calling.smartFlushing'
+    );
     RingRTC.setConfig({
-      field_trials: undefined,
+      field_trials: smartFlushing
+        ? { 'WebRTC-Audio-NetEqSmartFlushing': smartFlushing }
+        : undefined,
     });
 
     RingRTC.handleOutgoingSignaling = this.#handleOutgoingSignaling.bind(this);
@@ -668,11 +674,11 @@ class CallingClass {
       this.#handleGroupCallRingUpdate.bind(this);
 
     this.#attemptToGiveOurServiceIdToRingRtc();
-    window.Whisper.events.on('userChanged', () => {
+    onUserChanged(() => {
       this.#attemptToGiveOurServiceIdToRingRtc();
     });
 
-    ipcRenderer.on('stop-screen-share', () => {
+    window.IPC.onStopScreenShare(() => {
       reduxInterface.cancelPresenting();
     });
 
@@ -1187,7 +1193,7 @@ class CallingClass {
     const authCredentialPresentation =
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
     const serverPublicParams = new ServerPublicParams(
-      Buffer.from(window.getServerPublicParams(), 'base64')
+      Bytes.fromBase64(window.getServerPublicParams())
     );
     const endorsementsPublicKey = serverPublicParams.getEndorsementPublicKey();
 
@@ -2080,7 +2086,7 @@ class CallingClass {
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
     const adminPasskey = adminKey ? toAdminKeyBytes(adminKey) : undefined;
     const serverPublicParams = new ServerPublicParams(
-      Buffer.from(window.getServerPublicParams(), 'base64')
+      Bytes.fromBase64(window.getServerPublicParams())
     );
     const endorsementsPublicKey = serverPublicParams.getEndorsementPublicKey();
 
@@ -2604,10 +2610,7 @@ class CallingClass {
       log.error(`${logId}: Trying to hang up a non-existent call`);
     }
 
-    ipcRenderer.send(
-      'screen-share:status-change',
-      ScreenShareStatus.Disconnected
-    );
+    window.IPC.screenShareStatusChange(ScreenShareStatus.Disconnected);
 
     const entries = Object.entries(this.#callsLookup);
     log.info(`${logId}: ${entries.length} call(s) to hang up...`);
@@ -2748,7 +2751,8 @@ class CallingClass {
 
   async setOutgoingVideo(
     conversationId: string,
-    enabled: boolean
+    enabled: boolean,
+    signal: AbortSignal
   ): Promise<void> {
     const call = getOwn(this.#callsLookup, conversationId);
     if (!call) {
@@ -2763,6 +2767,9 @@ class CallingClass {
         'camera',
         'call'
       );
+      if (signal.aborted) {
+        return;
+      }
     }
 
     this.#cameraEnabled = enabled;
@@ -2771,6 +2778,9 @@ class CallingClass {
       if (enabled) {
         // Start sending video from the camera.
         await this.enableCaptureAndSend(call);
+        if (signal.aborted) {
+          return;
+        }
       } else {
         // Stop the camera.
         this.disableLocalVideo();
@@ -2863,7 +2873,7 @@ class CallingClass {
     }
 
     if (isPresenting) {
-      ipcRenderer.send('show-screen-share', source?.name);
+      window.IPC.showScreenShare(source?.name);
 
       let url: string;
       let absolutePath: string | undefined;
@@ -2903,10 +2913,7 @@ class CallingClass {
         title: i18n('icu:calling__presenting--notification-title'),
       });
     } else {
-      ipcRenderer.send(
-        'screen-share:status-change',
-        ScreenShareStatus.Disconnected
-      );
+      window.IPC.screenShareStatusChange(ScreenShareStatus.Disconnected);
     }
   }
 
@@ -2975,7 +2982,7 @@ class CallingClass {
         ),
       });
     }
-    ipcRenderer.send('screen-share:status-change', newStatus);
+    window.IPC.screenShareStatusChange(newStatus);
   }
 
   async #startDeviceReselectionTimer(): Promise<void> {
@@ -3550,7 +3557,7 @@ class CallingClass {
     const microphonePermission = await requestMicrophonePermissions(true);
     if (microphonePermission) {
       if (isVideoCall) {
-        return requestCameraPermissions();
+        return requestCameraPermissions({ forCalling: true });
       }
 
       return true;
@@ -3674,6 +3681,7 @@ class CallingClass {
       this.#reduxInterface?.peekNotConnectedGroupCall({
         callMode: CallMode.Group,
         conversationId: conversation.id,
+        callIdAwaitingPeek: getCallIdFromRing(ringId),
       });
     }
 
@@ -4436,7 +4444,7 @@ class CallingClass {
     // If the peer is not a Signal Connection, force IP hiding.
     const isContactUntrusted = !isSignalConnection(conversation.attributes);
 
-    const callSettings = {
+    const callSettings: CallSettings = {
       iceServers,
       hideIp: shouldRelayCalls || isContactUntrusted,
       dataMode: DataMode.Normal,
@@ -4444,7 +4452,7 @@ class CallingClass {
       dredDuration: config.dredDuration,
       enableVp9Encode: config.enableVp9Encode,
       enableVp9Decode: config.enableVp9Decode,
-      callStatsIntervalSecs: config.callStatsIntervalSecs,
+      statsIntervalSecs: config.callStatsIntervalSecs,
     };
 
     log.info('CallingClass.handleStartCall(): Proceeding');
@@ -4808,10 +4816,7 @@ class CallingClass {
                 log.info('Already registered calling asset', opt);
                 return;
               }
-              const content = await ipcRenderer.invoke(
-                'OptionalResourceService:getData',
-                opt
-              );
+              const content = await window.IPC.getOptionalResourceData(opt);
               log.info('Attempting to register calling asset', opt);
               RingRTC.addAsset(feature, { content: new Uint8Array(content) });
               this.#registeredAssets.set(opt, true);

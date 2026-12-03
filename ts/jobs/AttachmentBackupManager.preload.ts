@@ -1,14 +1,13 @@
 // Copyright 2024 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 // oxlint-disable max-classes-per-file
-import { existsSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 
 import { ErrorCode, LibSignalErrorBase } from '@signalapp/libsignal-client';
 
 import * as durations from '../util/durations/index.std.ts';
 import { createLogger } from '../logging/log.std.ts';
-import { DataWriter } from '../sql/Client.preload.ts';
+import { DataWriter } from '../sql/Client.dom.ts';
 
 import * as Errors from '../types/errors.std.ts';
 import { redactGenericText } from '../util/privacy.node.ts';
@@ -18,7 +17,10 @@ import {
   type JobManagerJobResultType,
 } from './JobManager.std.ts';
 import { strictAssert } from '../util/assert.std.ts';
-import { getAbsoluteAttachmentPath as doGetAbsoluteAttachmentPath } from '../util/migrations.preload.ts';
+import {
+  doesAttachmentExist as doDoesAttachmentExist,
+  getAbsoluteAttachmentPath as doGetAbsoluteAttachmentPath,
+} from '../util/migrations.preload.ts';
 import {
   type BackupsService,
   backupsService,
@@ -46,7 +48,7 @@ import {
   getMediaIdFromMediaName,
   getMediaNameForAttachmentThumbnail,
 } from '../services/backups/util/mediaId.preload.ts';
-import { fromBase64, toBase64 } from '../Bytes.std.ts';
+import { concatenate, fromBase64, toBase64 } from '../Bytes.std.ts';
 import { copyBackupMedia as doCopyBackupMedia } from '../textsecure/WebAPI.preload.ts';
 import type { AttachmentType } from '../types/Attachment.std.ts';
 import { canAttachmentHaveThumbnail } from '../util/Attachment.std.ts';
@@ -187,6 +189,7 @@ class FileNotFoundOnTransitTierError extends Error {}
 
 type RunAttachmentBackupJobDependenciesType = {
   getAbsoluteAttachmentPath: typeof doGetAbsoluteAttachmentPath;
+  doesAttachmentExist: typeof doDoesAttachmentExist;
   copyBackupMedia?: typeof doCopyBackupMedia;
   backupsService: BackupsService;
   encryptAndUploadAttachment: typeof encryptAndUploadAttachment;
@@ -201,6 +204,7 @@ export async function runAttachmentBackupJob(
   },
   dependencies: RunAttachmentBackupJobDependenciesType = {
     getAbsoluteAttachmentPath: doGetAbsoluteAttachmentPath,
+    doesAttachmentExist: doDoesAttachmentExist,
     backupsService,
     copyBackupMedia: doCopyBackupMedia,
     encryptAndUploadAttachment,
@@ -336,7 +340,8 @@ async function backupStandardAttachment(
   }
 
   const absolutePath = dependencies.getAbsoluteAttachmentPath(path);
-  if (!existsSync(absolutePath)) {
+  const attachmentExists = await dependencies.doesAttachmentExist(path);
+  if (!attachmentExists) {
     throw new AttachmentPermanentlyMissingError('No file at provided path');
   }
 
@@ -391,10 +396,8 @@ async function backupThumbnailAttachment(
     throw new AttachmentPermanentlyMissingError('No fullsizePath property');
   }
 
-  const fullsizeAbsolutePath =
-    dependencies.getAbsoluteAttachmentPath(fullsizePath);
-
-  if (!existsSync(fullsizeAbsolutePath)) {
+  const fullsizeExists = await dependencies.doesAttachmentExist(fullsizePath);
+  if (!fullsizeExists) {
     throw new AttachmentPermanentlyMissingError(
       'No fullsize file at provided path'
     );
@@ -440,7 +443,7 @@ async function backupThumbnailAttachment(
   const uploadResult = await uploadThumbnailToTransitTier({
     data: thumbnail.data,
     dependencies,
-    keys: toBase64(Buffer.concat([aesKey, macKey])),
+    keys: toBase64(concatenate([aesKey, macKey])),
     logPrefix: logId,
   });
 

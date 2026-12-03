@@ -6,9 +6,10 @@ import { pathToFileURL } from 'node:url';
 import * as os from 'node:os';
 import fsExtra from 'fs-extra';
 import { randomBytes } from 'node:crypto';
+import { parseArgs } from 'node:util';
 import { createParser } from 'dashdash';
 
-import fastGlob from 'fast-glob';
+import { glob } from 'tinyglobby';
 import PQueue from 'p-queue';
 import lodash from 'lodash';
 import {
@@ -59,6 +60,7 @@ import { explodePromise } from '../ts/util/explodePromise.std.ts';
 import './startup_config.main.ts';
 
 import type { RendererConfigType } from '../ts/types/RendererConfig.std.ts';
+import type { TestElectronArgs } from '../ts/types/TestElectronArgs.std.ts';
 import { rendererConfigSchema } from '../ts/types/RendererConfig.std.ts';
 import config from './config.main.ts';
 import {
@@ -143,6 +145,7 @@ import { getAppErrorIcon } from '../ts/util/getAppErrorIcon.node.ts';
 import { promptOSAuth } from '../ts/util/os/promptOSAuthMain.main.ts';
 import { appRelaunch } from '../ts/util/relaunch.main.ts';
 import { getAppRootDir } from '../ts/util/appRootDir.main.ts';
+import { getFreeDiskSpace } from '../ts/util/getFreeDiskSpace.node.ts';
 import { trackHeapSize } from '../ts/util/oomNotifier.node.ts';
 import { sendDummyKeystroke } from './WindowsNotifications.main.ts';
 import { maybeMigrateSafeStorageBackend } from '../ts/util/linuxPasswordStoreMigration.main.ts';
@@ -867,6 +870,13 @@ async function createWindow() {
   mainWindow.on('maximize', captureWindowStats);
   mainWindow.on('unmaximize', captureWindowStats);
 
+  function stopCapturingWindowStats() {
+    mainWindow?.off('resize', captureWindowStats);
+    mainWindow?.off('move', captureWindowStats);
+    mainWindow?.off('maximize', captureWindowStats);
+    mainWindow?.off('unmaximize', captureWindowStats);
+  }
+
   if (
     !ciMode &&
     config.get<boolean>('openDevTools') &&
@@ -924,6 +934,19 @@ async function createWindow() {
       return;
     }
 
+    const usingTrayIcon = shouldMinimizeToSystemTray(
+      await systemTraySettingCache.get()
+    );
+    // On Mac, or on other platforms when the tray icon is in use, the window
+    // should be only hidden, not closed, when the user clicks the close button
+    const shouldOnlyHide =
+      !windowState.shouldQuit() && (usingTrayIcon || OS.isMacOS());
+
+    // Leaving fullscreen below must not overwrite the saved fullscreen state
+    if (!shouldOnlyHide) {
+      stopCapturingWindowStats();
+    }
+
     /**
      * if the user is in fullscreen mode and closes the window, not the
      * application, we need them leave fullscreen first before closing it to
@@ -942,16 +965,7 @@ async function createWindow() {
       }
     }
 
-    // On Mac, or on other platforms when the tray icon is in use, the window
-    // should be only hidden, not closed, when the user clicks the close button
-    const usingTrayIcon = shouldMinimizeToSystemTray(
-      await systemTraySettingCache.get()
-    );
-    if (
-      mainWindow &&
-      !windowState.shouldQuit() &&
-      (usingTrayIcon || OS.isMacOS())
-    ) {
+    if (mainWindow && shouldOnlyHide) {
       if (usingTrayIcon) {
         const shownTrayNotice = ephemeralConfig.get('shown-tray-notice');
         if (shownTrayNotice) {
@@ -1222,9 +1236,8 @@ ipc.on('set-is-call-active', (_event, isCallActive) => {
   preventDisplaySleepService.setEnabled(isCallActive);
 });
 
-ipc.on('convert-image', async (event, uuid, data) => {
-  const { error, response } = await heicConverter(uuid, data);
-  event.reply(`convert-image:${uuid}`, { error, response });
+ipc.handle('convert-image', async (_event, uuid, data) => {
+  return heicConverter(uuid, data);
 });
 
 ipc.on('prompt-os-auth', async (event, { reason, localeString }) => {
@@ -1528,6 +1541,7 @@ async function showDebugLogWindow(options: DebugLogWindowOptions = {}) {
     width: 700,
     height: 500,
     resizable: false,
+    minimizable: false,
     title: getResolvedMessagesLocale().i18n('icu:debugLog'),
     titleBarStyle: nonMainTitleBarStyle,
     autoHideMenuBar: true,
@@ -3061,6 +3075,8 @@ ipc.on('get-config', async event => {
     crashDumpsPath: app.getPath('crashDumps'),
     homePath: app.getPath('home'),
     installPath: rootDir,
+    rendererLogFilePath: join(app.getPath('userData'), 'logs', 'app.log'),
+    tempPath: app.getPath('temp'),
     userDataPath: app.getPath('userData'),
 
     // Only used by the main window
@@ -3125,9 +3141,8 @@ ipc.handle('DebugLogs.upload', async (_event, content: string) => {
   });
 });
 
-ipc.on('get-user-data-path', event => {
-  // oxlint-disable-next-line no-param-reassign
-  event.returnValue = app.getPath('userData');
+ipc.handle('get-free-disk-space', () => {
+  return getFreeDiskSpace(app.getPath('userData'));
 });
 
 // Refresh the settings window whenever preferences change
@@ -3141,6 +3156,14 @@ const sendPreferencesChangedEventToWindows = () => {
 ipc.on('preferences-changed', sendPreferencesChangedEventToWindows);
 
 const onEphemeralSettingChanged = (name: string) => {
+  if (name === 'themeSetting') {
+    const theme = ephemeralConfig.get('theme-setting');
+    if (theme === 'light' || theme === 'dark' || theme === 'system') {
+      nativeTheme.themeSource = theme;
+    }
+    return;
+  }
+
   if (name !== 'contentProtection') {
     return;
   }
@@ -3247,13 +3270,13 @@ async function ensureFilePermissions(onlyFiles?: Array<string>) {
 
   const start = Date.now();
   const userDataPath = await realpath(app.getPath('userData'));
-  const userDataGlob = attachments.prepareGlobPattern(userDataPath);
 
   // Determine files to touch
   const files = onlyFiles
     ? onlyFiles.map(f => join(userDataPath, f))
-    : await fastGlob(userDataGlob, {
-        markDirectories: true,
+    : await glob('**/*', {
+        cwd: userDataPath,
+        absolute: true,
         onlyFiles: false,
         ignore: ['**/Singleton*'],
       });
@@ -3344,9 +3367,12 @@ ipc.on('show-item-in-folder', (_event, folder) => {
   shell.showItemInFolder(folder);
 });
 
-ipc.handle('show-save-dialog', async (_event, { defaultPath }) => {
+async function showSaveDialog(defaultPath: string): Promise<{
+  canceled: boolean;
+  filePath?: string;
+}> {
   if (!mainWindow) {
-    log.warn('show-save-dialog: no main window');
+    log.warn('showSaveDialog: no main window');
 
     return { canceled: true };
   }
@@ -3376,6 +3402,20 @@ ipc.handle('show-save-dialog', async (_event, { defaultPath }) => {
   const finalFilePath = join(finalDirname, `${finalBasename}${defaultExt}`);
 
   return { canceled: false, filePath: finalFilePath };
+}
+
+ipc.handle('show-save-dialog', (_event, { defaultPath }) => {
+  return showSaveDialog(defaultPath);
+});
+
+ipc.handle('save-heap-snapshot', async event => {
+  const { canceled, filePath } = await showSaveDialog(
+    `signal-desktop-${Date.now()}.heapsnapshot`
+  );
+  if (canceled || filePath == null) {
+    return;
+  }
+  await event.sender.takeHeapSnapshot(filePath);
 });
 
 ipc.handle(
@@ -3578,9 +3618,27 @@ async function showStickerCreatorWindow() {
 }
 
 if (isTestEnvironment(getEnvironment())) {
-  ipc.on('ci:test-electron:getArgv', event => {
+  ipc.on('ci:test-electron:getArgs', event => {
+    const { values } = parseArgs({
+      args: process.argv,
+      options: {
+        grep: { type: 'string' },
+        worker: { type: 'string' },
+        'worker-count': { type: 'string' },
+      },
+      strict: false,
+    });
+    const args: TestElectronArgs = {
+      grep: typeof values.grep === 'string' ? values.grep : null,
+      worker:
+        typeof values.worker === 'string' ? parseInt(values.worker, 10) : 0,
+      workerCount:
+        typeof values['worker-count'] === 'string'
+          ? parseInt(values['worker-count'], 10)
+          : 1,
+    };
     // oxlint-disable-next-line no-param-reassign
-    event.returnValue = process.argv;
+    event.returnValue = args;
   });
 
   ipc.handle('ci:test-electron:debug', async (_event, info) => {

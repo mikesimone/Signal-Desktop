@@ -66,7 +66,7 @@ import {
 } from './items.dom.ts';
 import { createLogger } from '../../logging/log.std.ts';
 import { TimelineMessageLoadingState } from '../../util/timelineUtil.std.ts';
-import { isSignalConversation } from '../../util/isSignalConversation.dom.ts';
+import { isReservedConversation } from '../../util/isReservedConversation.dom.ts';
 import { reduce } from '../../util/iterables.std.ts';
 import type { HasStories } from '../../types/Stories.std.ts';
 import { getHasStoriesSelector } from './stories2.dom.ts';
@@ -98,6 +98,7 @@ import type { PinnedMessage } from '../../types/PinnedMessage.std.ts';
 import { getPinnedMessagesLimit } from '../../util/pinnedMessages.std.ts';
 import { getSelectedConversationId, getSelectedNavTab } from './nav.std.ts';
 import { getCallHistoryUnreadCountsByConversationId } from './callHistory.std.ts';
+import { getRingingCall } from './calling.std.ts';
 import { NavTab } from '../../types/Nav.std.ts';
 import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
 import type { Emoji } from '../../axo/emoji.std.ts';
@@ -718,7 +719,7 @@ function canComposeConversation(
   serviceIdsInGroups: Set<string>
 ): boolean {
   return (
-    !isSignalConversation(conversation) &&
+    !isReservedConversation(conversation) &&
     !conversation.isBlocked &&
     !conversation.removalStage &&
     !conversation.terminated &&
@@ -760,8 +761,8 @@ export const getAllComposableConversations = createSelector(
   ): Array<ConversationType> =>
     displayReadyConversations.filter(
       conversation =>
-        // Can't compose a message to the release notes channel
-        !isSignalConversation(conversation) &&
+        // Can't compose a message to the reserved conversation
+        !isReservedConversation(conversation) &&
         // You must be in the group, or...
         ((isGroupV2(conversation) && !conversation.left) ||
           // ...the user must be registered
@@ -1544,12 +1545,14 @@ export const getCallHistoryUnreadCount: StateSelector<number> = createSelector(
   getBadgeCountMutedConversations,
   getGlobalNotifyWhileMuted,
   getActiveProfile,
+  getRingingCall,
   (
     unreadCountsByConversationId,
     conversationLookup,
     badgeCountMutedConversations,
     globalNotifyWhileMuted,
-    activeProfile
+    activeProfile,
+    ringingCall
   ) => {
     return getUnreadCallsCount({
       unreadCountsByConversationId,
@@ -1557,6 +1560,7 @@ export const getCallHistoryUnreadCount: StateSelector<number> = createSelector(
       badgeCountMutedConversations,
       globalNotifyWhileMuted,
       activeProfile,
+      ringingConversationId: ringingCall?.conversationId ?? null,
     });
   }
 );

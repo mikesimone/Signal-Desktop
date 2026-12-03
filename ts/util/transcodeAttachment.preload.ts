@@ -22,7 +22,7 @@ import {
   getAttachmentSizeLimit,
   isAttachmentTooLarge,
 } from '../types/AttachmentSize.std.ts';
-import type { MessageModel } from '../models/messages.preload.ts';
+import type { MessageModel } from '../models/messages.dom.ts';
 import type {
   AttachmentType,
   LocalAttachmentV2Type,
@@ -36,7 +36,7 @@ import {
   encryptAttachmentV2ToDisk,
   type DecryptAttachmentToSinkOptionsType,
 } from '../AttachmentCrypto.node.ts';
-import { DataWriter } from '../sql/Client.preload.ts';
+import { DataWriter } from '../sql/Client.dom.ts';
 import { getValue as getRemoteConfigValue } from '../RemoteConfig.std.ts';
 import { NodeInputStream } from './NodeInputStream.node.ts';
 import {
@@ -47,9 +47,10 @@ import {
 import { updateAttachment } from './editHelpers.std.ts';
 import { strictAssert } from './assert.std.ts';
 import { drop } from './drop.std.ts';
+import * as Bytes from '../Bytes.std.ts';
 import { isVideoTypeTranscodable } from './GoogleChrome.std.ts';
 import { prefixAndSliceStream } from './prefixAndSliceStream.std.ts';
-import { getTranscodingOptions } from './getTranscodingOptions.preload.ts';
+import { getTranscodingOptions } from './getTranscodingOptions.dom.ts';
 import { createUrlSource } from './urlSource.dom.ts';
 import {
   getLocalAttachmentUrl,
@@ -121,7 +122,7 @@ async function streamMP4Sanitize(
     plaintextHash: encrypted.plaintextHash,
     size: resultSize,
     path: encrypted.path,
-    localKey: Buffer.from(keys).toString('base64'),
+    localKey: Bytes.toBase64(keys),
     contentType: attachment.contentType,
   };
 }
@@ -173,7 +174,7 @@ async function transcodeVideo(
       if (!file) {
         file = await open(tmpPath);
       }
-      const chunk = Buffer.alloc(end - start);
+      const chunk = new Uint8Array(end - start);
       const { bytesRead } = await file.read(chunk, {
         position: start,
       });
@@ -205,9 +206,8 @@ async function transcodeVideo(
     }),
   });
 
-  // Compute rough bitrate over a second or so
   const { averageBitrate: sourceVideoBitrate } =
-    await videoTrack.computePacketStats(30);
+    await videoTrack.computePacketStats();
 
   const quality = new Quality({
     bitrate: Math.floor(
@@ -236,7 +236,6 @@ async function transcodeVideo(
             ...videoOptions,
             width: Math.min(width, options.resolution),
           },
-    // TODO(indutny): verify that creation time is not preserved
     // Don't preserve metadata
     tags: () => ({
       creationTime: null,
@@ -274,7 +273,7 @@ async function transcodeVideo(
     plaintextHash: encrypted.plaintextHash,
     size: reconciler.plaintextSize,
     path: encrypted.path,
-    localKey: Buffer.from(keys).toString('base64'),
+    localKey: Bytes.toBase64(keys),
   };
 }
 

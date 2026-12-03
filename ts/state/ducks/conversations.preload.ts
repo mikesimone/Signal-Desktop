@@ -4,9 +4,8 @@
 import lodash from 'lodash';
 import { type PhoneNumber } from 'google-libphonenumber';
 
-import { ipcRenderer } from 'electron';
 import type { ReadonlyDeep, SetOptional } from 'type-fest';
-import { DataReader, DataWriter } from '../../sql/Client.preload.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
 import type { AttachmentType } from '../../types/Attachment.std.ts';
 import type { StateType as RootStateType } from '../reducer.preload.ts';
 import * as groups from '../../groups.preload.ts';
@@ -18,7 +17,7 @@ import { getOwn } from '../../util/getOwn.std.ts';
 import { hasDraft } from '../../util/hasDraft.std.ts';
 import { assertDev, strictAssert } from '../../util/assert.std.ts';
 import { drop } from '../../util/drop.std.ts';
-import { incrementMessageCounter } from '../../util/incrementMessageCounter.preload.ts';
+import { incrementMessageCounter } from '../../util/incrementMessageCounter.dom.ts';
 import { lookupOrCreateConversationIdForSharedContact } from '../../util/sharedContactCreateConversation.dom.ts';
 import type { EmbeddedContactForUIType } from '../../types/EmbeddedContact.std.ts';
 import {
@@ -26,7 +25,7 @@ import {
   writeNewAvatarData,
 } from '../../util/migrations.preload.ts';
 import type { DurationInSeconds } from '../../util/durations/index.std.ts';
-import * as universalExpireTimer from '../../util/universalExpireTimer.preload.ts';
+import * as universalExpireTimer from '../../util/universalExpireTimer.dom.ts';
 import * as Attachment from '../../util/Attachment.std.ts';
 import { saveAttachment as doSaveAttachment } from '../../util/attachments.preload.ts';
 import type { LocalizerType } from '../../types/I18N.std.ts';
@@ -148,7 +147,7 @@ import { sendDeleteForEveryoneMessage } from '../../util/sendDeleteForEveryoneMe
 import type { ShowToastActionType } from './toast.dom.ts';
 import { SHOW_TOAST } from './toast.dom.ts';
 import { ToastType } from '../../types/Toast.std.ts';
-import { isMemberRequestingToJoin } from '../../util/groupMembershipUtils.preload.ts';
+import { isMemberRequestingToJoin } from '../../util/groupMembershipUtils.dom.ts';
 import { removePendingMember } from '../../util/removePendingMember.preload.ts';
 import { denyPendingApprovalRequest } from '../../util/denyPendingApprovalRequest.preload.ts';
 import { SignalService as Proto } from '../../protobuf/index.std.ts';
@@ -161,11 +160,11 @@ import {
   buildUpdateAttributesChange,
   initiateMigrationToGroupV2 as doInitiateMigrationToGroupV2,
 } from '../../groups.preload.ts';
-import { getMessageById } from '../../messages/getMessageById.preload.ts';
+import { getMessageById } from '../../messages/getMessageById.dom.ts';
 import type { PanelArgsType } from '../../types/Panels.std.ts';
 import type { ConversationQueueJobData } from '../../jobs/conversationJobQueue.preload.ts';
-import { areWeAdmin } from '../../util/areWeAdmin.preload.ts';
-import { canRetrySendDeleteForEveryone } from '../../util/canDeleteForEveryone.preload.ts';
+import { areWeAdmin } from '../../util/areWeAdmin.dom.ts';
+import { canRetrySendDeleteForEveryone } from '../../util/canDeleteForEveryone.dom.ts';
 import { isNotNil } from '../../util/isNotNil.std.ts';
 import { getMessageSentTimestamp } from '../../util/getMessageSentTimestamp.std.ts';
 import { removeLinkPreview } from '../../services/LinkPreview.preload.ts';
@@ -198,11 +197,11 @@ import {
   SettingsPage,
 } from '../../types/Nav.std.ts';
 import { sortByMessageOrder } from '../../types/ForwardDraft.std.ts';
-import { getAddedByForGroup } from '../../util/getAddedByForGroup.preload.ts';
+import { getAddedByForGroup } from '../../util/getAddedByForGroup.dom.ts';
 import {
   getConversationIdForLogging,
   getMessageIdForLogging,
-} from '../../util/idForLogging.preload.ts';
+} from '../../util/idForLogging.dom.ts';
 import { singleProtoJobQueue } from '../../jobs/singleProtoJobQueue.preload.ts';
 import { MessageSender } from '../../textsecure/SendMessage.preload.ts';
 import { AttachmentDownloadManager } from '../../jobs/AttachmentDownloadManager.preload.ts';
@@ -213,7 +212,7 @@ import type {
 import {
   getConversationIdentifier,
   getAddressableMessage,
-} from '../../util/syncIdentifiers.preload.ts';
+} from '../../util/syncIdentifiers.dom.ts';
 import { MAX_MESSAGE_COUNT } from '../../util/deleteForMe.types.std.ts';
 import { markCallHistoryReadInConversation } from './callHistory.preload.ts';
 import type { CapabilitiesType } from '../../types/Capabilities.d.ts';
@@ -231,7 +230,7 @@ import {
   SendActionType,
   sendStateReducer,
 } from '../../messages/MessageSendState.std.ts';
-import { markFailed } from '../../test-node/util/messageFailures.preload.ts';
+import { markFailed } from '../../test-node/util/messageFailures.dom.ts';
 import { cleanupMessages } from '../../util/cleanup.preload.ts';
 import type { ConversationModel } from '../../models/conversations.preload.ts';
 import { MessageRequestResponseSource } from '../../types/MessageRequestResponseEvent.std.ts';
@@ -241,7 +240,7 @@ import { isConversationInChatFolder } from '../../types/ChatFolder.std.ts';
 import { getCurrentChatFolders } from '../selectors/chatFolders.std.ts';
 import { isConversationUnread } from '../../util/isConversationUnread.std.ts';
 import { CurrentChatFolders } from '../../types/CurrentChatFolders.std.ts';
-import { itemStorage } from '../../textsecure/Storage.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import { enqueuePollVoteForSend as enqueuePollVoteForSendHelper } from '../../polls/enqueuePollVoteForSend.preload.ts';
 import type {
   PinnedMessage,
@@ -255,7 +254,7 @@ import type {
 import { getPinnedMessagesLimit } from '../../util/pinnedMessages.std.ts';
 import { getPinnedMessageExpiresAt } from '../../util/pinnedMessages.std.ts';
 import { pinnedMessagesCleanupService } from '../../services/expiring/pinnedMessagesCleanupService.preload.ts';
-import { getPinnedMessageTarget } from '../../util/getPinMessageTarget.preload.ts';
+import { getPinnedMessageTarget } from '../../util/getPinMessageTarget.dom.ts';
 import {
   getActivePanel,
   getPanels,
@@ -266,7 +265,10 @@ import {
   getPinnedConversationLimit,
 } from '../../util/Conversation.preload.ts';
 import type { Emoji } from '../../axo/emoji.std.ts';
-import { isSignalConversation } from '../../util/isSignalConversation.dom.ts';
+import {
+  isDeletedConversation,
+  isReservedConversation,
+} from '../../util/isReservedConversation.dom.ts';
 import {
   type DurationSecs,
   MuteExpiration,
@@ -1932,7 +1934,7 @@ function deleteMessages({
       return;
     }
 
-    if (isSignalConversation(conversation.attributes)) {
+    if (isReservedConversation(conversation.attributes)) {
       return;
     }
 
@@ -2146,9 +2148,9 @@ export const markViewed = (messageId: string): void => {
   const conversationId = message.get('conversationId');
   const convo = window.ConversationController.get(conversationId);
 
-  if (convo != null && isSignalConversation(convo.attributes)) {
+  if (convo != null && isReservedConversation(convo.attributes)) {
     log.info(
-      'markViewed: Signal conversation; not sending view receipt or sync'
+      'markViewed: reserved conversation; not sending view receipt or sync'
     );
     return;
   }
@@ -3724,8 +3726,9 @@ async function syncMessageRequestResponse(
     { shouldSave }
   );
 
-  // Signal conversation block status is synced via storage service's AccountRecord
-  if (isSignalConversation(conversation)) {
+  // Signal conversation block status is synced via storage service's AccountRecord,
+  // Deleted conversation is not synced.
+  if (isReservedConversation(conversation)) {
     return;
   }
 
@@ -4163,7 +4166,7 @@ const showSaveMultiDialog = (
   canceled: boolean;
   dirPath?: string;
 }> => {
-  return ipcRenderer.invoke('show-open-folder-dialog', {
+  return window.IPC.showOpenFolderDialog({
     useMainWindow: true,
     title: i18n('icu:SaveMultiDialog__title'),
     buttonLabel: i18n('icu:save'),
@@ -4796,7 +4799,12 @@ export function showConversation({
     const { nav } = getState();
     const { selectedLocation: originalLocation } = nav;
 
-    window.ConversationController.get(conversationId)?.onOpenStart();
+    const convo = window.ConversationController.get(conversationId);
+    if (convo != null && isDeletedConversation(convo)) {
+      return;
+    }
+
+    convo?.onOpenStart();
 
     // Optimistically update state to prepare for this load
     dispatch({
@@ -4884,7 +4892,13 @@ function onConversationOpened(
       isMessageTargeted = Boolean(await getMessageById(targetMessageId));
 
       if (isMessageTargeted) {
-        drop(conversation.loadAndScroll(targetMessageId));
+        drop(
+          conversation.loadAndScroll(targetMessageId, {
+            shouldHighlight:
+              messageId != null &&
+              targetedMessageSource === TargetedMessageSource.NavigateToMessage,
+          })
+        );
       } else {
         log.warn(`${logId}: Did not find message ${messageId}`);
       }
@@ -4971,7 +4985,7 @@ function onConversationOpened(
   };
 }
 
-function onConversationClosed(
+export function onConversationClosed(
   conversationId: string,
   reason: string
 ): AsyncStateThunk<ConversationUnloadedActionType | ResetComposerActionType> {

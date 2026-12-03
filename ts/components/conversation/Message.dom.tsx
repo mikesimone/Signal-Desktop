@@ -700,10 +700,14 @@ export class Message extends PureComponent<Props, State> {
 
   #setFocus() {
     const container = this.#focusRef.current;
+    const { activeElement } = document;
 
-    if (container && !container.contains(document.activeElement)) {
+    if (container && !container.contains(activeElement)) {
       const isFocusVisible =
-        document.activeElement?.matches(':focus-visible') ?? false;
+        activeElement instanceof HTMLElement &&
+        !activeElement.isContentEditable &&
+        !activeElement.matches('input, textarea') &&
+        activeElement.matches(':focus-visible');
       container.focus({
         focusVisible: isFocusVisible,
       });
@@ -1211,7 +1215,7 @@ export class Message extends PureComponent<Props, State> {
         isSticker && !collapseMetadata ? contentBelowClassName : null
       );
 
-      if (isGIF(firstAttachment)) {
+      if (attachments.length === 1 && isGIF(firstAttachment)) {
         return (
           <div className={containerClassName}>
             {/* oxlint-disable-next-line react/jsx-pascal-case */}
@@ -2624,7 +2628,7 @@ export class Message extends PureComponent<Props, State> {
     }
 
     if (attachments && attachments.length) {
-      if (isGIF(attachments[0])) {
+      if (attachments.length === 1 && isGIF(attachments[0])) {
         // Message container border
         return GIF_SIZE + 2;
       }

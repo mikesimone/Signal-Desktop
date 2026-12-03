@@ -10,7 +10,6 @@ import { v4 as getGuid } from 'uuid';
 import { z } from 'zod';
 import type { ZodType } from 'zod';
 import type { Readable } from 'node:stream';
-import qs from 'node:querystring';
 import {
   Aci,
   LibSignalErrorBase,
@@ -95,13 +94,19 @@ import {
 } from '../types/AttachmentSize.std.ts';
 import * as Bytes from '../Bytes.std.ts';
 import { randomInt } from '../Crypto.node.ts';
-import * as linkPreviewFetch from '../linkPreviews/linkPreviewFetch.preload.ts';
+import * as linkPreviewFetch from '../linkPreviews/linkPreviewFetch.dom.ts';
 import { isBadgeImageFileUrlValid } from '../badges/isBadgeImageFileUrlValid.std.ts';
 
 import {
   SocketManager,
+  type FirstEnvelopeListener,
+  type OfflineListener,
+  type OnlineListener,
+  type RemoteBuildExpirationListener,
   type SocketStatuses,
   type SocketExpirationReason,
+  type StatusChangeListener,
+  type Unsubscribe,
 } from './SocketManager.preload.ts';
 import type { CDSAuthType, CDSResponseType } from './cds/Types.d.ts';
 import { CDSI } from './cds/CDSI.node.ts';
@@ -113,14 +118,14 @@ import type {
   StorageServiceCallOptionsType,
   StorageServiceCredentials,
 } from './Types.d.ts';
-import { handleStatusCode, translateError } from './Utils.dom.ts';
+import { translateError } from './Utils.std.ts';
 import { createLogger } from '../logging/log.std.ts';
 import { maybeParseUrl, urlPathFromComponents } from '../util/url.std.ts';
 import { HOUR, MINUTE, SECOND } from '../util/durations/index.std.ts';
 import { safeParseNumber } from '../util/numbers.std.ts';
 import { getLibsignalNet } from './preconnect.preload.ts';
 import type { GroupSendToken } from '../types/GroupSendEndorsements.std.ts';
-import { parseUnknown, safeParseUnknown } from '../util/schemas.std.ts';
+import { parseUnknown } from '../util/schemas.std.ts';
 import type {
   ProfileFetchAuthRequestOptions,
   ProfileFetchUnauthRequestOptions,
@@ -343,13 +348,6 @@ type GetAttachmentFromBackupTierArgsType = {
   };
 };
 
-export const multiRecipient200ResponseSchema = z.object({
-  uuids404: z.array(serviceIdSchema).optional(),
-  needsSync: z.boolean().optional(),
-});
-export type MultiRecipient200ResponseType = z.infer<
-  typeof multiRecipient200ResponseSchema
->;
 export type SendMultiResponseType = {
   uuids404: Array<ServiceIdString>;
 };
@@ -430,6 +428,8 @@ async function getFetchOptions<Type extends ResponseType, OutputShape>(
   } else if (typeof options.data === 'function') {
     body = options.data();
   } else if (options.data instanceof Uint8Array) {
+    // node-fetch's BodyInit type only allows Buffer
+    // oxlint-disable-next-line no-restricted-globals
     body = Buffer.from(options.data);
   } else if (options.data != null) {
     throw missingCaseError(options.data);
@@ -490,9 +490,7 @@ async function _promiseAjax<Type extends ResponseType, OutputShape>(
   log.info(logId);
 
   if (fetchOptions.body instanceof Uint8Array) {
-    // node-fetch doesn't support Uint8Array, only node Buffer
     const contentLength = fetchOptions.body.byteLength;
-    fetchOptions.body = Buffer.from(fetchOptions.body);
 
     // node-fetch doesn't set content-length like S3 requires
     fetchOptions.headers['Content-Length'] = contentLength.toString();
@@ -560,11 +558,15 @@ async function _promiseAjax<Type extends ResponseType, OutputShape>(
     options.chatServiceUrl &&
     getHostname(options.chatServiceUrl) === urlHostname
   ) {
-    await handleStatusCode(response.status);
+    if (response.status === 499) {
+      emitRemoteBuildExpiration();
+    }
 
     if (!unauthenticated && response.status === 401) {
       log.warn('Got 401 from Signal Server. We might be unlinked.');
-      window.Whisper.events.emit('mightBeUnlinked');
+      for (const listener of mightBeUnlinkedListeners) {
+        listener();
+      }
     }
   }
 
@@ -835,7 +837,6 @@ const CHAT_CALLS = {
   keys: 'v2/keys',
   linkDevice: 'v1/devices/link',
   messages: 'v1/messages',
-  multiRecipient: 'v1/messages/multi_recipient',
   profile: 'v1/profile',
   provisioningCode: 'v1/devices/provisioning/code',
   provisioningMessage: 'v1/provisioning',
@@ -901,7 +902,7 @@ type AjaxOptionsType<Type extends AjaxResponseType, OutputShape = unknown> = (
   | AjaxChatOptionsType
 ) & {
   contentType?: string;
-  data?: Buffer<ArrayBuffer> | Uint8Array<ArrayBuffer> | string;
+  data?: Uint8Array<ArrayBuffer> | string;
   headers?: HeaderListType;
   httpType: HTTPCodeType;
   jsonData?: unknown;
@@ -1696,29 +1697,84 @@ const PARSE_RANGE_HEADER = /\/(\d+)$/;
 const PARSE_GROUP_LOG_RANGE_HEADER =
   /^versions\s+(\d{1,10})-(\d{1,10})\/(\d{1,10})/;
 
+const mightBeUnlinkedListeners = new Set<() => void>();
+const remoteBuildExpirationListeners = new Set<RemoteBuildExpirationListener>();
+const unlinkRequestedListeners = new Set<() => void>();
+const manualConnectListeners = new Set<() => void>();
+
+export function onMightBeUnlinked(listener: () => void): Unsubscribe {
+  mightBeUnlinkedListeners.add(listener);
+  return () => {
+    mightBeUnlinkedListeners.delete(listener);
+  };
+}
+
+export function onRemoteBuildExpiration(
+  listener: RemoteBuildExpirationListener
+): Unsubscribe {
+  remoteBuildExpirationListeners.add(listener);
+  return () => {
+    remoteBuildExpirationListeners.delete(listener);
+  };
+}
+
+function emitRemoteBuildExpiration(): void {
+  for (const listener of remoteBuildExpirationListeners) {
+    listener();
+  }
+}
+
+export function onUnlinkRequested(listener: () => void): Unsubscribe {
+  unlinkRequestedListeners.add(listener);
+  return () => {
+    unlinkRequestedListeners.delete(listener);
+  };
+}
+
+export function requestUnlink(): void {
+  for (const listener of unlinkRequestedListeners) {
+    listener();
+  }
+}
+
+export function onManualConnect(listener: () => void): Unsubscribe {
+  manualConnectListeners.add(listener);
+  return () => {
+    manualConnectListeners.delete(listener);
+  };
+}
+
+export function requestManualConnect(): void {
+  for (const listener of manualConnectListeners) {
+    listener();
+  }
+}
+
 const socketManager = new SocketManager(libsignalNet);
 
-socketManager.on('statusChange', () => {
-  window.Whisper.events.emit('socketStatusChange');
-});
+export function onOnline(listener: OnlineListener): Unsubscribe {
+  return socketManager.onOnline(listener);
+}
 
-socketManager.on('online', () => {
-  window.Whisper.events.emit('online');
-});
+export function onOffline(listener: OfflineListener): Unsubscribe {
+  return socketManager.onOffline(listener);
+}
 
-socketManager.on('offline', () => {
-  window.Whisper.events.emit('offline');
-});
+export function onSocketStatusChange(
+  listener: StatusChangeListener
+): Unsubscribe {
+  return socketManager.onStatusChange(listener);
+}
 
-socketManager.on('authError', () => {
-  window.Whisper.events.emit('unlinkAndDisconnect');
-});
+export function onFirstEnvelope(listener: FirstEnvelopeListener): Unsubscribe {
+  return socketManager.onFirstEnvelope(listener);
+}
 
-socketManager.on('firstEnvelope', incoming => {
-  window.Whisper.events.emit('firstEnvelope', incoming);
-});
+socketManager.onRemoteBuildExpiration(emitRemoteBuildExpiration);
 
-socketManager.on('serverAlerts', alerts => {
+socketManager.onAuthError(requestUnlink);
+
+socketManager.onServerAlerts(alerts => {
   log.info(`onServerAlerts: number of alerts received: ${alerts.length}`);
   serverAlerts = alerts;
 });
@@ -2293,6 +2349,7 @@ const DEVICE_CAPABILITY_BY_KEY: Record<
   DeviceCapability
 > = {
   attachmentBackfill: 'attachmentBackfill',
+  replyPrivately: 'replyPrivately',
   spqr: 'sparsePostQuantumRatchet',
   usernameChangeSyncMessage: 'usernameChangeSyncMessage',
   optionalPhoneNumber: 'optionalPhoneNumber',
@@ -4105,55 +4162,6 @@ export async function sendMulti(
   };
 }
 
-export async function sendMultiLegacy(
-  data: Uint8Array<ArrayBuffer>,
-  accessKeys: Uint8Array<ArrayBuffer> | null,
-  groupSendToken: GroupSendToken | null,
-  timestamp: number,
-  {
-    online,
-    urgent = true,
-    story = false,
-  }: {
-    online?: boolean;
-    story?: boolean;
-    urgent?: boolean;
-  }
-): Promise<MultiRecipient200ResponseType> {
-  const onlineParam = `&online=${booleanToString(online)}`;
-  const urgentParam = `&urgent=${booleanToString(urgent)}`;
-  const storyParam = `&story=${booleanToString(story)}`;
-
-  log.info(`send/${timestamp}/<multiple>/sendMultiLegacy`);
-  const response = await _ajax({
-    host: 'chatService',
-    call: 'multiRecipient',
-    httpType: 'PUT',
-    contentType: 'application/vnd.signal-messenger.mrm',
-    data,
-    urlParameters: `?ts=${timestamp}${onlineParam}${urgentParam}${storyParam}`,
-    responseType: 'json',
-    unauthenticated: true,
-    accessKey: accessKeys != null ? Bytes.toBase64(accessKeys) : undefined,
-    groupSendToken: groupSendToken ?? undefined,
-    // TODO DESKTOP-8719
-    zodSchema: z.unknown(),
-  });
-  const parseResult = safeParseUnknown(
-    multiRecipient200ResponseSchema,
-    response
-  );
-  if (parseResult.success) {
-    return parseResult.data;
-  }
-
-  log.error(
-    'sendMultiLegacy: invalid response from server',
-    toLogFormat(parseResult.error)
-  );
-  return response as MultiRecipient200ResponseType;
-}
-
 function redactStickerUrl(stickerUrl: string): string {
   return stickerUrl.replace(
     /(\/stickers\/)([^/]+)(\/)/,
@@ -4542,12 +4550,14 @@ export async function getAttachmentUploadForm({
 export async function putEncryptedAttachment(
   encryptedBin: (start: number, end?: number) => Readable,
   encryptedSize: number,
-  uploadForm: AttachmentUploadFormType
+  uploadForm: AttachmentUploadFormType,
+  abortSignal?: AbortSignal
 ): Promise<void> {
   const { signedUploadLocation, headers } = uploadForm;
 
   // This is going to the CDN, not the service, so we use _outerAjax
   const { response: uploadResponse } = await _outerAjax(signedUploadLocation, {
+    abortSignal,
     responseType: 'byteswithdetails',
     certificateAuthority,
     proxyUrl,
@@ -4581,6 +4591,8 @@ export async function putEncryptedAttachment(
   ) {
     const logId = `putEncryptedAttachment(attempt=${retries})`;
 
+    abortSignal?.throwIfAborted();
+
     if (retries !== 0) {
       log.warn(`${logId}: resuming from ${start}`);
     }
@@ -4589,6 +4601,7 @@ export async function putEncryptedAttachment(
       // This is going to the CDN, not the service, so we use _outerAjax
       // oxlint-disable-next-line no-await-in-loop
       await _outerAjax(uploadLocation, {
+        abortSignal,
         disableRetries: true,
         certificateAuthority,
         proxyUrl,
@@ -4611,10 +4624,12 @@ export async function putEncryptedAttachment(
       log.warn(
         `${logId}: Failed to upload attachment chunk: ${toLogFormat(error)}`
       );
+      abortSignal?.throwIfAborted();
     }
 
     // oxlint-disable-next-line no-await-in-loop
     const result: BytesWithDetailsType = await _outerAjax(uploadLocation, {
+      abortSignal,
       certificateAuthority,
       proxyUrl,
       type: 'PUT',
@@ -4950,7 +4965,7 @@ export function confirmIntentWithStripe(
     username: stripePublishableKey,
     password: '',
   });
-  const formBytes = Bytes.fromString(qs.encode(formData));
+  const formBytes = Bytes.fromString(new URLSearchParams(formData).toString());
 
   // This is going to Stripe, so we use _outerAjax
   return _outerAjax(url, {
@@ -4988,7 +5003,7 @@ export function createPaymentMethodWithStripe(
     username: stripePublishableKey,
     password: '',
   });
-  const formBytes = Bytes.fromString(qs.encode(formData));
+  const formBytes = Bytes.fromString(new URLSearchParams(formData).toString());
 
   // This is going to Stripe, so we use _outerAjax
   return _outerAjax('https://api.stripe.com/v1/payment_methods', {
