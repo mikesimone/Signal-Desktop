@@ -33,16 +33,17 @@ index a8eb0ad12..0b8359ed6 100644
            label: i18n('icu:menuStageLocalBackupForImport'),
            click: stageLocalBackupForImport,
 diff --git a/ts/services/backups/index.preload.ts b/ts/services/backups/index.preload.ts
-index e98e223d2..b69fb5919 100644
 --- a/ts/services/backups/index.preload.ts
 +++ b/ts/services/backups/index.preload.ts
-@@ -726,7 +726,8 @@ export class BackupsService {
+@@ -1056,7 +1056,10 @@ export class BackupsService {
  
    public async _internalStageLocalBackupForImport(): Promise<ValidateLocalBackupStructureResultType> {
-     const { canceled, dirPath: snapshotDir } = await ipcRenderer.invoke(
--      'show-open-folder-dialog'
-+      'show-open-folder-dialog',
-+      { useMainWindow: false, title: 'backchannel-stage-local-backup' }
-     );
+     const { canceled, dirPath: snapshotDir } =
+-      await window.IPC.showOpenFolderDialog();
++      await window.IPC.showOpenFolderDialog({
++        useMainWindow: false,
++        title: 'backchannel-stage-local-backup',
++      });
      if (canceled || !snapshotDir) {
        return {
+         success: false,
