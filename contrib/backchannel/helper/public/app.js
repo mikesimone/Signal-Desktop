@@ -2527,7 +2527,7 @@ function renderLightboxStrip() {
       if (a.hasThumbnail) {
         const img = el('img');
         img.alt = '';
-        img.src = `api/thumbnail?${attachmentParams(m, own, {
+        img.src = `api/thumbnail?${attachmentParams(m, index, {
           width: String(previewWidth(56)),
         })}`;
         thumb.append(img);
@@ -11717,7 +11717,7 @@ function renderForwardAttachments() {
       if (a.hasThumbnail) {
         const img = el('img', 'draft-image');
         img.alt = '';
-        img.src = `api/thumbnail?${attachmentParams(m, index, {
+        img.src = `api/thumbnail?${attachmentParams(m, own, {
           width: String(previewWidth(64)),
         })}`;
         tile.append(img);
