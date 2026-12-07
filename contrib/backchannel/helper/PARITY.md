@@ -9,7 +9,7 @@ Status: **done**, **partial**, **missing**, or **different** (on purpose).
 A weekly check compares new Signal releases against this list and adds
 what they bring.
 
-Last reviewed: 2026-11-30, against Signal 8.39.0-alpha.1 in fork main (no upstream commits since 2026-11-19). New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
+Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.40: Alt+arrow switches chats even with a message focused, @mentions in the GIF send box, all attachments shown when the first is a GIF, the quoted message highlighted when a group private reply opens it, Leave group hidden once you've left (the page already does this), and linking a new device by QR video (phone-only, stays in Signal). New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
 
 ## Chat list
 
@@ -88,6 +88,7 @@ Last reviewed: 2026-11-30, against Signal 8.39.0-alpha.1 in fork main (no upstre
 | Safety number changed                              | different | F40: accepted by itself, never stops a send  |
 | Send view-once media                               | missing   |                                              |
 | Sent media quality per message                     | missing   | the setting applies                          |
+| 8.40: @mentions in the GIF caption                | missing   |                                                        |
 
 ## Settings
 
@@ -113,6 +114,7 @@ Last reviewed: 2026-11-30, against Signal 8.39.0-alpha.1 in fork main (no upstre
 | ------------------------------------------------------ | ------- | ------------------------- |
 | Notifications with Signal's content and sound settings | done    | F11                       |
 | Keyboard shortcuts (Signal's list)                     | partial | formatting, Escape, Enter |
+| 8.40: Alt+Up/Down switches chats                       | missing |                           |
 | Reconnects by itself                                   | done    |                           |
 | Release notes / what's new                             | done    | F45                       |
 
