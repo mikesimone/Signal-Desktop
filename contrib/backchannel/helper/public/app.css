@@ -237,8 +237,9 @@ button {
 /* --- chat list --- */
 
 .sidebar {
-  width: 320px;
+  width: var(--sidebar-width, 320px);
   min-width: 240px;
+  max-width: 70vw;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
@@ -4553,4 +4554,30 @@ body.selecting #message-list li.msg .actions {
 #message-list li.msg.selected {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: 8px;
+}
+
+/* Resizable chat list (decision F70) */
+.column-resizer {
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  background: transparent;
+}
+.column-resizer:hover,
+.column-resizer:focus-visible,
+body.resizing-columns .column-resizer {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: none;
+}
+body.resizing-columns {
+  cursor: col-resize;
+  user-select: none;
+}
+@media (max-width: 760px) {
+  .column-resizer {
+    display: none;
+  }
 }

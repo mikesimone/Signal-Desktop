@@ -1518,3 +1518,13 @@ such as while driving.
 
 WHY: Mike's request of 2026-12-02, for forwarding several memes in a row as
 one message. Android has Select already and adds the combine step itself.
+
+## F70. Parity: resizable chat list
+
+- A draggable line between the chat list and the chat sets the list's
+  width (240 px to 70% of the window), as Signal Desktop's left pane
+  resizes. The width is kept in the browser's localStorage; double-click
+  the line (or press Home on it) to go back to 320 px. Arrow keys nudge it.
+  Hidden in narrow windows, where the list is photos only. Page only.
+
+WHY: Mike's request of 2026-12-08.

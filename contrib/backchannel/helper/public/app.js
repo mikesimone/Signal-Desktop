@@ -6343,6 +6343,12 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-08',
+    [
+      'Resize the chat list: drag the line between it and the chat. The width is remembered; double-click the line to reset it.',
+    ],
+  ],
+  [
     '2026-12-02',
     [
       'Select messages: pick Select in a message\'s menu, click more messages, then forward or delete them together. "Forward as one message" joins their text, photos and files, in order, into a single message.',
@@ -12034,6 +12040,100 @@ $('select-combine').addEventListener('click', () =>
   openForwardMany(selectedList(), true)
 );
 $('select-delete').addEventListener('click', deleteSelected);
+
+// --- resizable chat list (decision F70) ----------------------------------------
+// Drag the line between the chat list and the chat; the width stays in this
+// browser. Double-click (or Home on the keyboard) puts it back.
+
+const SIDEBAR_DEFAULT = 320;
+const SIDEBAR_MIN = 240;
+
+function clampSidebar(width) {
+  const max = Math.max(SIDEBAR_MIN, Math.round(window.innerWidth * 0.7));
+  return Math.min(max, Math.max(SIDEBAR_MIN, Math.round(width)));
+}
+
+function setSidebarWidth(width, save) {
+  const layout = document.querySelector('.layout');
+  if (width == null) {
+    layout.style.removeProperty('--sidebar-width');
+  } else {
+    layout.style.setProperty('--sidebar-width', `${clampSidebar(width)}px`);
+  }
+  if (save) {
+    try {
+      if (width == null) {
+        localStorage.removeItem('sidebarWidth');
+      } else {
+        localStorage.setItem('sidebarWidth', String(clampSidebar(width)));
+      }
+    } catch {
+      // Private window: the width just isn't remembered.
+    }
+  }
+}
+
+function currentSidebarWidth() {
+  return document.querySelector('.sidebar').getBoundingClientRect().width;
+}
+
+{
+  let saved = null;
+  try {
+    saved = Number(localStorage.getItem('sidebarWidth')) || null;
+  } catch {
+    saved = null;
+  }
+  if (saved) {
+    setSidebarWidth(saved, false);
+  }
+  const resizer = $('column-resizer');
+  resizer.addEventListener('pointerdown', e => {
+    if (e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    resizer.setPointerCapture(e.pointerId);
+    const left = document
+      .querySelector('.sidebar')
+      .getBoundingClientRect().left;
+    document.body.classList.add('resizing-columns');
+    const move = ev => setSidebarWidth(ev.clientX - left, false);
+    const up = ev => {
+      resizer.removeEventListener('pointermove', move);
+      resizer.removeEventListener('pointerup', up);
+      resizer.removeEventListener('pointercancel', up);
+      document.body.classList.remove('resizing-columns');
+      setSidebarWidth(ev.clientX - left, true);
+    };
+    resizer.addEventListener('pointermove', move);
+    resizer.addEventListener('pointerup', up);
+    resizer.addEventListener('pointercancel', up);
+  });
+  resizer.addEventListener('dblclick', () => setSidebarWidth(null, true));
+  resizer.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 64 : 16;
+    if (e.key === 'ArrowLeft') {
+      setSidebarWidth(currentSidebarWidth() - step, true);
+    } else if (e.key === 'ArrowRight') {
+      setSidebarWidth(currentSidebarWidth() + step, true);
+    } else if (e.key === 'Home') {
+      setSidebarWidth(null, true);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  });
+  window.addEventListener('resize', () => {
+    const style = document.querySelector('.layout').style;
+    if (style.getPropertyValue('--sidebar-width')) {
+      setSidebarWidth(
+        parseInt(style.getPropertyValue('--sidebar-width'), 10),
+        false
+      );
+    }
+  });
+}
 
 // --- polls ---------------------------------------------------------------------
 

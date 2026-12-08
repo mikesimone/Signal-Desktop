@@ -30,6 +30,7 @@ Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.
 | New chat, find by username or number                 | done    | F20    |
 | New group                                            | done    | F20    |
 | Message requests (accept, block, delete)             | done    | F15    |
+| Resize the chat list                                 | done    | F70: drag, remembered; double-click resets |
 
 ## Conversation
 
