@@ -92,6 +92,9 @@ Backchannel does. Each new one is added here when it ships.
 - **Forward as one message.** Select several messages (Select in a
   message's menu) and send their text, photos and files, in order, as a
   single message. Signal forwards a selection only as separate messages.
+- **Group backgrounds.** A group admin can set a chat background for the
+  whole group from the group's details; every Backchannel member (web or
+  Android) sees it. Signal's chat wallpapers are per device only.
 - **Edit and tag when forwarding.** Signal lets you edit a forward's text;
   Backchannel also lets you @mention people. Each chat gets a real tag
   where that person is in the group, and plain "@Name" text elsewhere.

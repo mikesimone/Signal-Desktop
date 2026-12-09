@@ -1528,3 +1528,21 @@ one message. Android has Select already and adds the combine step itself.
   Hidden in narrow windows, where the list is photos only. Page only.
 
 WHY: Mike's request of 2026-12-08.
+
+## F71. Group backgrounds (Backchannel only)
+
+- A group admin picks "Group background…" in the group's details. The page
+  sends the photo to the group as a normal message whose body is "New group
+  background (Backchannel)" plus the marker U+2063 U+2061 (MARKERS.md,
+  shared with Backchannel Android). "Remove background" sends the same
+  marker with no photo and "Group background removed (Backchannel)".
+- The helper (groupBackgrounds.mjs) watches message.added: a marker counts
+  only in a group and only from a current admin (conversations.getDetails),
+  and an older message never replaces a newer one. The map is kept in
+  group-backgrounds.json (mode 600) and pushed to pages as
+  groupBackgrounds.changed; GET api/groupBackgrounds lists it.
+- The page hides marker messages and shows the photo behind the group's
+  messages, under a 72% wash of the theme color so text stays readable.
+  Other Signal apps see an ordinary photo message.
+
+WHY: Mike's request of 2026-12-09 (Android first; Web for parity).

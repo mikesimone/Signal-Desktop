@@ -3438,6 +3438,9 @@ function scheduleExpiry(m) {
 // Backchannel receivers not to notify; the other marks an auto-reply.
 const SILENT_MARKER = '\u2063\u2064';
 const AUTO_REPLY_MARKER = '\u2063\u2062';
+// Group backgrounds (decision F71): an admin's photo ending in this sets
+// the group's chat background; such messages aren't shown.
+const GROUP_BACKGROUND_MARKER = '\u2063\u2061';
 
 function isSilent(m) {
   return Boolean(m.body?.endsWith(SILENT_MARKER));
@@ -3451,6 +3454,10 @@ function withoutMarkers(m) {
 }
 
 function putMessage(message) {
+  if (message.body?.endsWith(GROUP_BACKGROUND_MARKER)) {
+    messages.delete(message.id);
+    return;
+  }
   const m = withoutMarkers(message);
   rememberAuthors(m);
   if (m.expiresAt !== null && m.expiresAt <= Date.now()) {
@@ -4123,6 +4130,21 @@ function renderDetails(c, d) {
       rows.push(el('div', 'details-actions'));
     }
     rows.at(-1).append(options);
+    if (d?.type === 'group' && d.areWeAdmin && canSend()) {
+      const bgButton = el('button', 'setting-button', 'Group background…');
+      bgButton.type = 'button';
+      bgButton.title = 'Members using Backchannel see it behind the chat';
+      bgButton.addEventListener('click', () => pickGroupBackground(c.id));
+      rows.at(-1).append(bgButton);
+      if (groupBackgrounds[c.id]) {
+        const bgRemove = el('button', 'setting-button', 'Remove background');
+        bgRemove.type = 'button';
+        bgRemove.addEventListener('click', () =>
+          sendGroupBackground(c.id, null)
+        );
+        rows.at(-1).append(bgRemove);
+      }
+    }
     if (d?.type === 'group' && d.members.some(m => m.me)) {
       const leave = el('button', 'setting-button danger', 'Leave group');
       leave.type = 'button';
@@ -4892,6 +4914,7 @@ async function selectConversation(id) {
   }
   endSelect();
   selectedId = id;
+  applyGroupBackground();
   messages = new Map();
   nextCursor = null;
   newerCursor = null;
@@ -5895,6 +5918,71 @@ loadViewPrefs().then(() => {
   }
 });
 
+// --- group backgrounds (decision F71) ------------------------------------------
+// As Backchannel Android: a group admin picks a photo, and every Backchannel
+// member sees it behind that group's chat. It goes out as a photo message
+// ending in GROUP_BACKGROUND_MARKER ("New group background (Backchannel)"
+// in other Signal apps); the helper records which message holds it.
+
+let groupBackgrounds = {};
+
+async function loadGroupBackgrounds() {
+  try {
+    ({ backgrounds: groupBackgrounds } = await api('api/groupBackgrounds'));
+  } catch {
+    groupBackgrounds = {};
+  }
+  applyGroupBackground();
+}
+
+function applyGroupBackground() {
+  const box = $('messages');
+  const bg = selectedId ? groupBackgrounds[selectedId] : null;
+  if (!bg) {
+    box.classList.remove('with-background');
+    box.style.removeProperty('--chat-background');
+    return;
+  }
+  const url = `api/attachment?${attachmentParams({ id: bg.messageId }, bg.attachmentIndex)}`;
+  box.style.setProperty('--chat-background', `url("${url}")`);
+  box.classList.add('with-background');
+}
+
+async function sendGroupBackground(conversationId, file) {
+  try {
+    const attachmentUploadIds = file ? [await uploadFile(file)] : [];
+    await api('api/send', {
+      conversationId,
+      body: `${
+        file
+          ? 'New group background (Backchannel)'
+          : 'Group background removed (Backchannel)'
+      }${GROUP_BACKGROUND_MARKER}`,
+      attachmentUploadIds,
+    });
+    toast(file ? 'Group background set.' : 'Group background removed.');
+  } catch (error) {
+    toast(
+      `Couldn't change the group background (${error.code ?? error.message}).`
+    );
+  }
+}
+
+function pickGroupBackground(conversationId) {
+  const input = el('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', () => {
+    const [file] = input.files ?? [];
+    if (file) {
+      sendGroupBackground(conversationId, file);
+    }
+  });
+  input.click();
+}
+
+loadGroupBackgrounds();
+
 // --- Immich picker (decision F48) ------------------------------------------
 
 // As Backchannel Android bc9: browse your own Immich server's recent photos,
@@ -6342,6 +6430,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-09',
+    [
+      "Group backgrounds: a group admin can pick a photo in the group's details, and everyone using Backchannel sees it behind that chat.",
+    ],
+  ],
   [
     '2026-12-08',
     [
@@ -8474,6 +8568,10 @@ function connectEvents() {
   });
   on('autoSave.changed', value => {
     autoSaveSettings = value;
+  });
+  on('groupBackgrounds.changed', all => {
+    groupBackgrounds = all;
+    applyGroupBackground();
   });
   on('viewPrefs.changed', prefs => {
     viewPrefs = prefs;

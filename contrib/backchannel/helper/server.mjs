@@ -238,6 +238,7 @@ export function createWebServer({
   reminders = null,
   keywords = null,
   viewPrefs = null,
+  groupBackgrounds = null,
   autoReply = null,
   autoSave = null,
   transcriber = null,
@@ -1254,6 +1255,10 @@ export function createWebServer({
       return;
     }
     // Blur media until clicked (decision F55).
+    if (req.method === 'GET' && route === 'api/groupBackgrounds') {
+      sendJson(res, 200, { backgrounds: groupBackgrounds?.all() ?? {} });
+      return;
+    }
     if (req.method === 'GET' && route === 'api/viewPrefs') {
       sendJson(res, 200, viewPrefs?.get() ?? { blurAll: false, blurChats: [] });
       return;
