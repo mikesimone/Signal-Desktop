@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 
 import type { ReactNode } from 'react';
 
-import { tw } from '../axo/tw.dom.tsx';
+import { tw } from '@signalapp/axo/tw';
 import { findBestMatchingCameraId } from '../calling/findBestMatchingDevice.std.ts';
 import { createLogger } from '../logging/log.std.ts';
 import { toLogFormat } from '../types/errors.std.ts';
@@ -89,19 +89,16 @@ export function QrScanner({
               'Unable to start preferred camera, falling back',
               toLogFormat(error)
             );
-            stream = await navigator.mediaDevices.getUserMedia({
-              audio: false,
-              video: videoConstraints,
-            });
           }
+        }
+        if (stream == null) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: videoConstraints,
+          });
         }
       } catch (error) {
         log.error('Unable to start camera', toLogFormat(error));
-        return;
-      }
-
-      if (!stream) {
-        log.error('Unable to start camera');
         return;
       }
 

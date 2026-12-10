@@ -14,7 +14,7 @@ import {
 
 import type { LocalizerType, ThemeType } from '../../types/Util.std.ts';
 import type { ConversationType } from '../../state/ducks/conversations.preload.ts';
-import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.preload.ts';
+import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.std.ts';
 import { assertDev, strictAssert } from '../../util/assert.std.ts';
 import { missingCaseError } from '../../util/missingCaseError.std.ts';
 import { clearTimeoutIfNecessary } from '../../util/clearTimeoutIfNecessary.std.ts';
@@ -46,7 +46,7 @@ import {
 import { MessageInteractivity } from './Message.dom.tsx';
 import type { RenderItemProps } from '../../state/smart/TimelineItem.preload.tsx';
 import type { CollapseSet } from '../../util/CollapseSet.std.ts';
-import { tw } from '../../axo/tw.dom.tsx';
+import { tw } from '@signalapp/axo/tw';
 import { TargetedMessageSource } from '../../state/ducks/conversationsEnums.std.ts';
 
 const { first, isNumber, last, throttle } = lodash;

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // @ts-check
 
+// JS: CI runner's Node may be < 22.18
+// TODO: Convert to TS once runners ship Node 22.18+
+
 /**
  * Prints `name=true|false` per filter for $GITHUB_OUTPUT.
  *
@@ -49,7 +52,9 @@ for (const [name, filter] of Object.entries(filters)) {
   const keys = Object.keys(filter);
   const unknownKeys = keys.filter(key => !KEYS.has(key));
   if (keys.length === 0 || unknownKeys.length > 0) {
-    throw new Error(`Filter ${name} has no or unknown keys: ${keys.join(', ')}`);
+    throw new Error(
+      `Filter ${name} has no or unknown keys: ${keys.join(', ')}`
+    );
   }
   if (filter.if != null && typeof filter.if !== 'boolean') {
     throw new Error(`Filter ${name} has a non-boolean if: ${filter.if}`);

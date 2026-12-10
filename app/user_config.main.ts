@@ -14,8 +14,16 @@ let userData: string | undefined;
 // Use separate data directory for benchmarks & development
 if (process.env.SIGNAL_TEST_INFRA_TEST) {
   // Signal-Test-Infra-Private uses this
-  // oxlint-disable-next-line no-console
-  console.info('skipping user data override for test');
+  // Note: only storagePath from NODE_CONFIG, not local config files
+  const { storagePath } = JSON.parse(config.util.getEnv('NODE_CONFIG')) as {
+    storagePath?: string;
+  };
+  if (storagePath !== undefined) {
+    userData = storagePath;
+  } else {
+    // oxlint-disable-next-line no-console
+    console.info('skipping user data override for test');
+  }
 } else if (config.has('storagePath')) {
   userData = String(config.get('storagePath'));
 } else if (config.has('storageProfile')) {

@@ -47,7 +47,7 @@ import {
 } from '../types/BodyRange.std.ts';
 import type { LocalizerType, ThemeType } from '../types/Util.std.ts';
 import type { ConversationType } from '../state/ducks/conversations.preload.ts';
-import type { PreferredBadgeSelectorType } from '../state/selectors/badges.preload.ts';
+import type { PreferredBadgeSelectorType } from '../state/selectors/badges.std.ts';
 import { isAciString } from '../util/isAciString.std.ts';
 import { MentionBlot } from '../quill/mentions/blot.dom.tsx';
 import { matchEmojiBlot, matchEmojiText } from '../quill/emoji/matchers.dom.ts';
@@ -88,10 +88,10 @@ import { FUN_STATIC_EMOJI_CLASS } from './fun/FunEmoji.dom.tsx';
 import type { EmojiCompletionOptions } from '../quill/emoji/completion.dom.tsx';
 import { MAX_PLAINTEXT_BODY_ATTACHMENT_BYTE_LENGTH } from '../util/longAttachment.std.ts';
 import type { FunEmojiSelection } from './fun/panels/FunPanelEmojis.dom.tsx';
-import { AxoSymbol } from '../axo/AxoSymbol.dom.tsx';
-import { AxoTooltip } from '../axo/AxoTooltip.dom.tsx';
-import { tw } from '../axo/tw.dom.tsx';
-import type { Emoji } from '../axo/emoji.std.ts';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
+import { AxoTooltip } from '@signalapp/axo/AxoTooltip';
+import { tw } from '@signalapp/axo/tw';
+import type { Emoji } from '@signalapp/emoji';
 import { RecoveryKeyPasteWarning } from './RecoveryKeyPasteWarning.dom.tsx';
 import { mergeProps, useFocusVisible, useFocusWithin } from 'react-aria';
 

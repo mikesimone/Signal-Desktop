@@ -16,7 +16,6 @@ export type DeviceCapability =
   | 'transfer'
   | 'attachmentBackfill'
   | 'spqr'
-  | 'profiles_v2'
   | 'usernameChangeSyncMessage'
   | 'optionalPhoneNumber';
 
@@ -58,11 +57,6 @@ const DEVICE_CAPABILITIES: Readonly<
     accountCapabilityMode: 'allDevices',
     accountCapabilityVisibility: 'public',
   },
-  profiles_v2: {
-    grpc: GrpcDeviceCapability.DEVICE_CAPABILITY_PROFILES_V2,
-    accountCapabilityMode: 'allDevices',
-    accountCapabilityVisibility: 'self',
-  },
   usernameChangeSyncMessage: {
     grpc: GrpcDeviceCapability.DEVICE_CAPABILITY_USERNAME_CHANGE_SYNC_MESSAGE,
     accountCapabilityMode: 'allDevices',
@@ -84,6 +78,14 @@ export const SELF_VISIBLE_CAPABILITIES = ALL_DEVICE_CAPABILITIES.filter(
     const visibility =
       DEVICE_CAPABILITIES[capability].accountCapabilityVisibility;
     return visibility === 'self' || visibility === 'public';
+  },
+);
+
+export const PUBLIC_CAPABILITIES = ALL_DEVICE_CAPABILITIES.filter(
+  (capability) => {
+    return (
+      DEVICE_CAPABILITIES[capability].accountCapabilityVisibility === 'public'
+    );
   },
 );
 

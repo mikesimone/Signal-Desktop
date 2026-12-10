@@ -83,7 +83,7 @@ import {
   getSelectedConversationId,
   getSelectedLocation,
 } from '../selectors/nav.std.ts';
-import { getPreferredBadgeSelector } from '../selectors/badges.preload.ts';
+import { getPreferredBadgeSelector } from '../selectors/badges.std.ts';
 import { SmartProfileEditor } from './ProfileEditor.preload.tsx';
 import { useNavActions } from '../ducks/nav.std.ts';
 import { NavTab } from '../../types/Nav.std.ts';
@@ -116,7 +116,7 @@ import {
   SmartNotificationProfilesHome,
 } from './PreferencesNotificationProfiles.preload.tsx';
 import { getBackupKeyHash } from '../../services/backups/crypto.preload.ts';
-import { Emoji } from '../../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import { AppProvider } from '../../windows/AppProvider.dom.tsx';
 import { useMegaphonesActions } from '../ducks/megaphones.dom.ts';
 import { DialogType } from '../../types/Dialogs.std.ts';
@@ -936,7 +936,7 @@ export function SmartPreferences(): JSX.Element | null {
       const account = window.ConversationController.getOurConversationOrThrow();
       account.captureChange('hasStoriesDisabled');
       onHasStoriesDisabledChange(value);
-      if (!value) {
+      if (value) {
         await deleteAllMyStories();
       }
     }

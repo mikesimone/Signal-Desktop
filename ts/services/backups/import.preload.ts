@@ -164,6 +164,7 @@ import {
 import { normalizeNotificationProfileId } from '../../types/NotificationProfile-node.node.ts';
 import { updateBackupMediaDownloadProgress } from '../../util/updateBackupMediaDownloadProgress.dom.ts';
 import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { getProfileAvatarUrlFromRecord } from '../../util/profileAvatarUrl.preload.ts';
 import { ChatFolderType } from '../../types/ChatFolder.std.ts';
 import type { ChatFolderId, ChatFolder } from '../../types/ChatFolder.std.ts';
 import { getPinnedMessagesLimit } from '../../util/pinnedMessages.std.ts';
@@ -171,13 +172,13 @@ import type { PinnedMessageParams } from '../../types/PinnedMessage.std.ts';
 import type { ThemeType } from '../../util/preload.sandbox.ts';
 import { toNumber } from '../../util/toNumber.std.ts';
 import { isKnownProtoEnumMember } from '../../util/isKnownProtoEnumMember.std.ts';
-import { Emoji } from '../../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import {
   STORAGE_KEY_DEFAULTS,
   type UnreadCountBadgeType,
 } from '../../types/StorageKeys.std.ts';
 import { fromAciUuidBytes } from '../../util/ServiceId.node.ts';
-import type { AxoColor } from '../../axo/AxoColor.std.ts';
+import type { AxoColor } from '@signalapp/axo/AxoColor';
 import { registrationJobQueue } from '../../jobs/registrationJobQueue.preload.ts';
 import { canIncludeExpiringMessageInBackup as expectExpiringMessageToBeInBackup } from './util/expiration.std.ts';
 
@@ -819,6 +820,7 @@ export class BackupImportStream extends Writable {
     givenName,
     familyName,
     avatarUrlPath,
+    avatarUrl,
     backupsSubscriberData,
     donationSubscriberData,
     accountSettings,
@@ -875,8 +877,9 @@ export class BackupImportStream extends Writable {
     if (bioEmoji != null) {
       me.aboutEmoji = Emoji.unsafeCastMaybeInvalidStringToVariant(bioEmoji);
     }
-    if (avatarUrlPath != null) {
-      await itemStorage.put('avatarUrl', avatarUrlPath);
+    const avatar = getProfileAvatarUrlFromRecord(avatarUrl, avatarUrlPath);
+    if (avatar != null) {
+      await itemStorage.put('avatarUrl', avatar);
     }
     if (donationSubscriberData != null) {
       const { subscriberId, currencyCode, manuallyCancelled } =
@@ -1266,7 +1269,7 @@ export class BackupImportStream extends Writable {
     }
 
     if (contact.blocked) {
-      if (serviceId) {
+      if (isAciString(serviceId)) {
         await itemStorage.blocked.addBlockedServiceId(
           serviceId,
           contact.blockedAtTimestamp
@@ -1297,7 +1300,7 @@ export class BackupImportStream extends Writable {
   }
 
   async #fromGroup(group: Backups.Group): Promise<ConversationAttributesType> {
-    const { masterKey, snapshot } = group;
+    const { masterKey, snapshot, deletedTombstone } = group;
     strictAssert(masterKey != null, 'fromGroup: missing masterKey');
     strictAssert(snapshot != null, 'fromGroup: missing snapshot');
 
@@ -1458,6 +1461,7 @@ export class BackupImportStream extends Writable {
         : undefined,
       announcementsOnly: dropNull(announcementsOnly),
       terminated: dropNull(terminated),
+      deleteData: dropNull(deletedTombstone),
     };
 
     if (group.blocked) {
@@ -3428,7 +3432,8 @@ export class BackupImportStream extends Writable {
         });
       }
       if (update.groupMemberRemovedUpdate) {
-        const { removerAci, removedAci } = update.groupMemberRemovedUpdate;
+        const { removerAci, removedAci, deleteData } =
+          update.groupMemberRemovedUpdate;
         if (removerAci) {
           from = fromAciObject(Aci.fromUuidBytes(removerAci));
         }
@@ -3440,15 +3445,17 @@ export class BackupImportStream extends Writable {
         details.push({
           type: 'member-remove',
           aci: fromAciObject(Aci.fromUuidBytes(removedAci)),
+          deleteData: deleteData ? deleteData : undefined,
         });
       }
       if (update.groupTerminateChangeUpdate) {
-        const { updaterAci } = update.groupTerminateChangeUpdate;
+        const { updaterAci, deleteData } = update.groupTerminateChangeUpdate;
         if (updaterAci) {
           from = fromAciObject(Aci.fromUuidBytes(updaterAci));
         }
         details.push({
           type: 'terminated',
+          deleteData: deleteData ? deleteData : undefined,
         });
       }
       if (update.selfInvitedToGroupUpdate) {

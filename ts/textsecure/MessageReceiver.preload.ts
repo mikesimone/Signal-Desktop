@@ -39,6 +39,7 @@ import {
 } from '../LibSignalStores.node.ts';
 import { createName } from '../util/attachmentPath.node.ts';
 import { assertDev, strictAssert } from '../util/assert.std.ts';
+import { replaceUnicodeV2 } from '../util/Attachment.std.ts';
 import type { BatcherType } from '../util/batcher.std.ts';
 import { createBatcher } from '../util/batcher.std.ts';
 import { drop } from '../util/drop.std.ts';
@@ -2364,7 +2365,7 @@ export default class MessageReceiver
               destinationServiceId => ({
                 destinationServiceId,
                 isAllowedToReplyToStory:
-                  isAllowedToReply.has(destinationServiceId),
+                  isAllowedToReply.get(destinationServiceId),
                 unidentified: false,
               })
             ),
@@ -4665,9 +4666,10 @@ function processBackfilledAttachment(
     'MessageReceiver.handleAttachmentBackfillResponse: ' +
       'invalid attachment pointer'
   );
+  const sanitized = replaceUnicodeV2(attachment);
   return {
     attachment: {
-      ...attachment,
+      ...sanitized,
 
       // Resumable downloads
       downloadPath: createName(),

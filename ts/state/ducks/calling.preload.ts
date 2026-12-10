@@ -122,6 +122,7 @@ import {
   getCallLinksByRoomId,
   getPresentingSource,
 } from '../selectors/calling.std.ts';
+import { getSelectedConversationId } from '../selectors/nav.std.ts';
 import { runStorageServiceUploadJob } from '../../services/storage.preload.ts';
 import { callLinkRefreshJobQueue } from '../../jobs/callLinkRefreshJobQueue.preload.ts';
 import {
@@ -133,7 +134,7 @@ import {
 import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import type { SizeCallbackType } from '../../calling/VideoSupport.preload.ts';
 import { noopAction, type NoopActionType } from './noop.std.ts';
-import { Emoji } from '../../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import type { ErrorModalDataProps } from '../../components/ErrorModal.dom.tsx';
 import { callLinkCleanupService } from '../../services/expiring/callLinkCleanupService.dom.ts';
 import type {
@@ -1161,7 +1162,9 @@ function acceptCall(
       return;
     }
 
-    dispatch(saveDraftRecordingIfNeeded(conversationId));
+    // Keep the recording in the open chat, not the call's chat
+    const selectedConversationId = getSelectedConversationId(getState());
+    dispatch(saveDraftRecordingIfNeeded(selectedConversationId));
 
     switch (call.callMode) {
       case CallMode.Direct:

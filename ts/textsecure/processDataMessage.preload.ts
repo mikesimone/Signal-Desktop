@@ -12,6 +12,7 @@ import {
 } from '../util/ServiceId.node.ts';
 import { getTimestampFromLong } from '../util/timestampLongUtils.std.ts';
 import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
+import { isValidDuration } from '../util/isValidDuration.std.ts';
 import { SignalService as Proto } from '../protobuf/index.std.ts';
 import { deriveGroupFields } from '../groups.preload.ts';
 import * as Bytes from '../Bytes.std.ts';
@@ -61,7 +62,8 @@ import { isNotNil } from '../util/isNotNil.std.ts';
 import { createLogger } from '../logging/log.std.ts';
 
 import { toNumber } from '../util/toNumber.std.ts';
-import { Emoji } from '../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
+import { isValidStickerPackIdAndKey } from '../types/Stickers.preload.ts';
 import { DurationSecs, GroupId, SentTimestampMs } from '@signalapp/types';
 
 const { isNumber } = lodash;
@@ -151,7 +153,9 @@ export function processAttachment(
     audioWaveform: Bytes.isNotEmpty(audioWaveform)
       ? Array.from(audioWaveform.subarray(0, MAX_WAVEFORM_LENGTH))
       : undefined,
-    duration: audioDurationSeconds ?? undefined,
+    duration: isValidDuration(audioDurationSeconds)
+      ? audioDurationSeconds
+      : undefined,
   };
 }
 
@@ -170,6 +174,14 @@ export function processGroupV2Context(
     revision: groupV2.revision ?? 0,
     groupChange: groupV2.groupChange
       ? Bytes.toBase64(groupV2.groupChange)
+      : undefined,
+    deleteData: groupV2.deleteData
+      ? {
+          memberAcis: (groupV2.deleteData.memberAcis ?? []).map(aci =>
+            fromAciUuidBytes(aci)
+          ),
+          terminate: groupV2.deleteData.terminate ?? undefined,
+        }
       : undefined,
     id: Bytes.toBase64(data.id),
     secretParams: Bytes.toBase64(data.secretParams),
@@ -439,6 +451,11 @@ function processSticker(
     if (sticker) {
       log.warn('Dropping sticker without packId and packKey');
     }
+    return undefined;
+  }
+
+  if (!isValidStickerPackIdAndKey(sticker.packId, sticker.packKey)) {
+    log.warn('Dropping sticker with invalid packId or packKey');
     return undefined;
   }
 

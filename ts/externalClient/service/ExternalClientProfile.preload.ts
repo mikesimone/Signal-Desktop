@@ -1,7 +1,7 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Emoji } from '../../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import { createLogger } from '../../logging/log.std.ts';
 import { writeProfile } from '../../services/writeProfile.preload.ts';
 import * as Errors from '../../types/errors.std.ts';

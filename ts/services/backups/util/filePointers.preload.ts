@@ -38,6 +38,7 @@ import {
 import { missingCaseError } from '../../../util/missingCaseError.std.ts';
 import { bytesToUuid } from '../../../util/uuidToBytes.std.ts';
 import { createName } from '../../../util/attachmentPath.node.ts';
+import { replaceUnicodeV2 } from '../../../util/Attachment.std.ts';
 import { generateAttachmentKeys } from '../../../AttachmentCrypto.node.ts';
 import { getAttachmentLocalBackupPathFromSnapshotDir } from './localBackup.node.ts';
 import {
@@ -50,6 +51,7 @@ import type { BackupContentPolicy } from '../policy.std.ts';
 import { isTestOrMockEnvironment } from '../../../environment.std.ts';
 import { toNumber } from '../../../util/toNumber.std.ts';
 import { isKnownProtoEnumMember } from '../../../util/isKnownProtoEnumMember.std.ts';
+import { isValidDuration } from '../../../util/isValidDuration.std.ts';
 
 export function convertFilePointerToAttachment(
   filePointer: Backups.FilePointer,
@@ -71,7 +73,7 @@ export function convertFilePointerToAttachment(
   } = filePointer;
   const doCreateName = testDependencies?._createName ?? createName;
 
-  const commonProps: AttachmentType = {
+  const commonProps: AttachmentType = replaceUnicodeV2({
     size: 0,
     contentType: contentType
       ? stringToMIMEType(contentType)
@@ -86,12 +88,11 @@ export function convertFilePointerToAttachment(
     audioWaveform: Bytes.isNotEmpty(audioWaveform)
       ? Array.from(audioWaveform)
       : undefined,
-    duration:
-      audioDurationSeconds == null
-        ? undefined
-        : DurationInSeconds.fromSeconds(audioDurationSeconds),
+    duration: isValidDuration(audioDurationSeconds)
+      ? DurationInSeconds.fromSeconds(audioDurationSeconds)
+      : undefined,
     downloadPath: doCreateName(),
-  };
+  });
 
   if (Bytes.isNotEmpty(incrementalMac) && incrementalMacChunkSize) {
     commonProps.incrementalMac = Bytes.toBase64(incrementalMac);
@@ -246,9 +247,10 @@ export async function getFilePointerForAttachment({
     audioWaveform: attachment.audioWaveform?.length
       ? new Uint8Array(attachment.audioWaveform)
       : null,
-    audioDurationSeconds: isAudio(attachment.contentType)
-      ? (attachment.duration ?? null)
-      : null,
+    audioDurationSeconds:
+      isAudio(attachment.contentType) && isValidDuration(attachment.duration)
+        ? attachment.duration
+        : null,
     locatorInfo: null,
   };
 

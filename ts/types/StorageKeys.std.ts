@@ -23,7 +23,7 @@ import type { PhoneNumberSharingMode } from './PhoneNumberSharingMode.std.ts';
 import type { LocalBackupExportMetadata } from './LocalExport.std.ts';
 import type { ServerAlertsType } from './ServerAlert.std.ts';
 import type { AssertSameMembers } from './Util.std.ts';
-import type { Emoji } from '../axo/emoji.std.ts';
+import type { Emoji } from '@signalapp/emoji';
 import type { PartialRegistrationType } from './StandaloneRegistration.std.ts';
 import type { RegistrationQueueJobState } from '../jobs/registrationJobQueue.preload.ts';
 import type { AudioDevicePref } from './Calling.std.ts';
@@ -132,6 +132,8 @@ export type StorageAccessType = {
   maxKyberPreKeyIdPNI: number;
   number_id: string;
   password: string;
+  fallbackPassword: string;
+  passwordChangedAt: number;
   profileKey: Uint8Array<ArrayBuffer>;
   regionCode: string;
   registrationIdMap: Record<ServiceIdString, number>;
@@ -245,6 +247,7 @@ export type StorageAccessType = {
     attachmentBackfill?: true;
     replyPrivately?: true;
     usernameChangeSyncMessage?: true;
+    adminRemoveAndDelete?: true;
 
     // Note: Upon capability deprecation - change the value type to `never` and
     // remove it in `ts/background.ts`
@@ -519,6 +522,8 @@ const STORAGE_KEYS_TO_REMOVE_AFTER_UNLINK = [
   'maxKyberPreKeyId',
   'maxKyberPreKeyIdPNI',
   'password',
+  'fallbackPassword',
+  'passwordChangedAt',
   'regionCode',
   'registrationIdMap',
   'registrationLock',

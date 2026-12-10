@@ -1,18 +1,20 @@
 {
   "include": [
     "ts/**/*",
+    "packages/axo/src/**/*",
+    "packages/emoji/src/**/*",
     "app/**/*",
     "package.json",
     "build/intl-linter/**/*.ts",
     ".oxlint/**/*",
     "scripts/**/*",
     ".github/scripts/**/*",
+    ".github/test-engine/**/*",
     "codemods/**/*",
     "test/test.mjs",
-    ".babelrc.mjs",
-    ".prettierrc.mjs",
-    ".stylelintrc.mjs",
+    ".stylelintrc.ts",
     "knip.js",
+    "oxfmt.config.mts",
     "vitest.config.mts"
   ],
   "exclude": [

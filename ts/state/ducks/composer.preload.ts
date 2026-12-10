@@ -79,7 +79,7 @@ import { stringToMIMEType } from '../../types/MIME.std.ts';
 import { isNotNil } from '../../util/isNotNil.std.ts';
 import { replaceIndex } from '../../util/replaceIndex.std.ts';
 import { promoteDraftAttachment } from '../../util/promoteDraftAttachment.preload.ts';
-import { resolveDraftAttachmentOnDisk } from '../../util/resolveDraftAttachmentOnDisk.preload.ts';
+import { resolveDraftAttachmentOnDisk } from '../../util/resolveDraftAttachmentOnDisk.std.ts';
 import { shouldShowInvalidMessageToast } from '../../util/shouldShowInvalidMessageToast.dom.ts';
 import { writeDraftAttachment } from '../../util/writeDraftAttachment.preload.ts';
 import { getMessageById } from '../../messages/getMessageById.dom.ts';
@@ -132,7 +132,7 @@ import {
   getSelectedConversationId,
 } from '../selectors/nav.std.ts';
 import { isPoll } from '../../messages/helpers.std.ts';
-import type { Emoji } from '../../axo/emoji.std.ts';
+import type { Emoji } from '@signalapp/emoji';
 import { isFeaturedEnabledNoRedux } from '../../util/isFeatureEnabled.dom.ts';
 
 const { debounce, isEqual } = lodash;
@@ -522,7 +522,7 @@ function scrollToPollMessage(
 }
 
 export function saveDraftRecordingIfNeeded(
-  conversationId: string
+  conversationId: string | undefined
 ): SyncStateThunk {
   return (dispatch, getState) => {
     const state = getState();

@@ -10,7 +10,7 @@ import { ContactCheckboxDisabledReason } from './conversationList/ContactCheckbo
 import type { Row } from './ConversationList.dom.tsx';
 import { ConversationList, RowType } from './ConversationList.dom.tsx';
 import type { ConversationType } from '../state/ducks/conversations.preload.ts';
-import type { PreferredBadgeSelectorType } from '../state/selectors/badges.preload.ts';
+import type { PreferredBadgeSelectorType } from '../state/selectors/badges.std.ts';
 import type { LocalizerType, ThemeType } from '../types/Util.std.ts';
 import type { SmartCompositionTextAreaProps } from '../state/smart/CompositionTextArea.preload.tsx';
 import { StagedLinkPreview } from './conversation/StagedLinkPreview.dom.tsx';
@@ -24,10 +24,10 @@ import { ToastType } from '../types/Toast.std.ts';
 import type { ShowToastAction } from '../state/ducks/toast.dom.ts';
 import type { HydratedBodyRangesType } from '../types/BodyRange.std.ts';
 import { UserText } from './UserText.dom.tsx';
-import { AxoDialog } from '../axo/dialogs/AxoDialog.dom.tsx';
-import { AxoSearchField } from '../axo/fields/AxoSearchField.dom.tsx';
-import { AxoTheme } from '../axo/AxoTheme.dom.tsx';
-import { tw } from '../axo/tw.dom.tsx';
+import { AxoDialog } from '@signalapp/axo/AxoDialog';
+import { AxoSearchField } from '@signalapp/axo/AxoSearchField';
+import { AxoTheme } from '@signalapp/axo/AxoTheme';
+import { tw } from '@signalapp/axo/tw';
 import { SizeObserver } from '../hooks/useSizeObserver.dom.tsx';
 import {
   isDraftEditable,
@@ -36,8 +36,8 @@ import {
 } from '../types/ForwardDraft.std.ts';
 import { missingCaseError } from '../util/missingCaseError.std.ts';
 import { Theme, themeClassName } from '../util/theme.std.ts';
-import { Emoji } from '../axo/emoji.std.ts';
-import { AxoConfirmDialog } from '../axo/dialogs/AxoConfirmDialog.dom.tsx';
+import { Emoji } from '@signalapp/emoji';
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
 
 export enum ForwardMessagesModalType {
   Forward,

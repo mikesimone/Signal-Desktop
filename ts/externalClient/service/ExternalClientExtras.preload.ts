@@ -3,7 +3,7 @@
 
 import { createLogger } from '../../logging/log.std.ts';
 import { drop } from '../../util/drop.std.ts';
-import { Emoji } from '../../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import { enqueueReactionForSend } from '../../reactions/enqueueReactionForSend.preload.ts';
 import {
   getEmojiSkinToneDefault,

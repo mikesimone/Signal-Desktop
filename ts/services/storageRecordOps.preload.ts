@@ -130,12 +130,18 @@ import {
   generateNotificationProfileId,
   normalizeNotificationProfileId,
 } from '../types/NotificationProfile-node.node.ts';
+import * as Errors from '../types/errors.std.ts';
 import { itemStorage } from '../textsecure/Storage.dom.ts';
 import { onHasStoriesDisabledChange } from '../textsecure/WebAPI.preload.ts';
+import {
+  getProfileAvatarPath,
+  getProfileAvatarUrl,
+  getProfileAvatarUrlFromRecord,
+} from '../util/profileAvatarUrl.preload.ts';
 import { keyTransparency } from './keyTransparency.preload.ts';
 import { toNumber } from '../util/toNumber.std.ts';
 import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
-import { Emoji } from '../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import { getOurAddress } from '../util/sendToGroup.preload.ts';
 import { QualifiedAddress } from '../types/QualifiedAddress.std.ts';
 import { callLinkCleanupService } from './expiring/callLinkCleanupService.dom.ts';
@@ -347,12 +353,24 @@ export async function toContactRecord(
 
   const profileKey = conversation.get('profileKey');
   const serviceId = aci ?? pni;
-  const verified = conversation.get('verified');
   const nicknameGivenName = conversation.get('nicknameGivenName');
   const nicknameFamilyName = conversation.get('nicknameFamilyName');
   const sharedGivenName = conversation.get('sharedGivenName');
   const sharedFamilyName = conversation.get('sharedFamilyName');
   const hideStory = conversation.get('hideStory');
+
+  let identityKey: Uint8Array<ArrayBuffer> | null = null;
+  let identityState: Proto.ContactRecord.IdentityState | null = null;
+  if (serviceId != null) {
+    const identityRecord =
+      await signalProtocolStore.getOrMigrateIdentityRecord(serviceId);
+    if (identityRecord != null) {
+      identityKey = identityRecord.publicKey;
+      if (identityRecord.verified) {
+        identityState = toRecordVerified(identityRecord.verified);
+      }
+    }
+  }
 
   const blockedServiceId = serviceId
     ? itemStorage.blocked.getBlockedServiceIds().get(serviceId)
@@ -371,10 +389,8 @@ export async function toContactRecord(
       username && canHaveUsername(conversation.attributes, ourID)
         ? username
         : null,
-    identityKey: serviceId
-      ? ((await signalProtocolStore.loadIdentityKey(serviceId)) ?? null)
-      : null,
-    identityState: verified ? toRecordVerified(verified) : null,
+    identityKey,
+    identityState,
     pniSignatureVerified: conversation.get('pniSignatureVerified') ?? false,
     profileKey: profileKey ? Bytes.fromBase64(profileKey) : null,
     givenName: conversation.get('profileName') || null,
@@ -614,11 +630,16 @@ export function toAccountRecord({
     ? itemStorage.blocked.whenWasReleaseNotesChatBlocked()
     : undefined;
 
+  const avatar = itemStorage.get('avatarUrl') || null;
+  const avatarUrl = avatar != null ? getProfileAvatarUrl(avatar) : null;
+  const avatarUrlPath = avatar != null ? getProfileAvatarPath(avatar) : null;
+
   return {
     profileKey: profileKey ? Bytes.fromBase64(profileKey) : null,
     givenName: ourConversation.get('profileName') || null,
     familyName: ourConversation.get('profileFamilyName') || null,
-    avatarUrlPath: itemStorage.get('avatarUrl') || null,
+    avatarUrlPath,
+    avatarUrl,
     username: ourConversation.get('username') || null,
     noteToSelfArchived: Boolean(ourConversation.get('isArchived')),
     noteToSelfMarkedUnread: Boolean(ourConversation.get('markedUnread')),
@@ -2400,12 +2421,22 @@ export async function mergeAccountRecord(
     fromStorageService: true,
   });
 
-  const avatarUrl = dropNull(accountRecord.avatarUrlPath || null);
-  await ourConversation.setAndMaybeFetchProfileAvatar({
-    avatarUrl,
-    decryptionKey: profileKey,
-  });
-  await itemStorage.put('avatarUrl', avatarUrl);
+  const avatarUrl = getProfileAvatarUrlFromRecord(
+    accountRecord.avatarUrl,
+    accountRecord.avatarUrlPath
+  );
+  try {
+    await ourConversation.setAndMaybeFetchProfileAvatar({
+      avatarUrl,
+      decryptionKey: profileKey,
+    });
+  } catch (error) {
+    // e.g. a URL on a CDN this version doesn't know; keep the current avatar
+    log.warn(
+      'mergeAccountRecord: Failed to fetch avatar',
+      Errors.toLogFormat(error)
+    );
+  }
 
   applyAvatarColor(ourConversation, accountRecord.avatarColor);
 

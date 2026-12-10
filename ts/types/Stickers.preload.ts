@@ -54,7 +54,7 @@ import {
   getStickerPackManifest,
 } from '../textsecure/WebAPI.preload.ts';
 import { getExistingAttachmentDataForReuse } from '../util/attachments/deduplicateAttachment.preload.ts';
-import { Emoji } from '../axo/emoji.std.ts';
+import { Emoji } from '@signalapp/emoji';
 import {
   maybeUnhideStickerPack,
   updateFavoriteStickersAlreadyInstalled,
@@ -136,6 +136,16 @@ export type StickerManagerTabType = 'all' | 'my-stickers';
 
 export const STICKERPACK_ID_BYTE_LEN = 16;
 export const STICKERPACK_KEY_BYTE_LEN = 32;
+
+export function isValidStickerPackIdAndKey(
+  packId: Uint8Array<ArrayBuffer>,
+  packKey: Uint8Array<ArrayBuffer>
+): boolean {
+  if (packId.length !== STICKERPACK_ID_BYTE_LEN) {
+    return false;
+  }
+  return packKey.length === STICKERPACK_KEY_BYTE_LEN;
+}
 
 // Number of messages loaded and saved at the same time when resolving sticker
 // pack references.
@@ -303,16 +313,14 @@ export async function createPacksFromBackup(
     });
   }
 
-  const packsToStore = pairs.map(
-    ({ id, key }): StickerPackType => ({
-      ...STICKER_PACK_DEFAULTS,
+  const packsToStore = pairs.map(({ id, key }): StickerPackType => ({
+    ...STICKER_PACK_DEFAULTS,
 
-      id,
-      key,
-      attemptedStatus: 'installed' as const,
-      status: 'pending' as const,
-    })
-  );
+    id,
+    key,
+    attemptedStatus: 'installed' as const,
+    status: 'pending' as const,
+  }));
 
   await DataWriter.createOrUpdateStickerPacks(packsToStore);
   await DataWriter.addUninstalledStickerPacks(uninstalled);

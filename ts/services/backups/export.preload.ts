@@ -23,7 +23,10 @@ import { GiftBadgeStates } from '../../types/GiftBadgeStates.std.ts';
 import type { ChatStyle } from '../../types/ChatStyle.std.ts';
 import { getConversationBubbleColor } from '../../util/conversationBubbleColor.std.ts';
 import { StorySendMode, MY_STORY_ID } from '../../types/Stories.std.ts';
-import { getInstalledStickerPacksForBackup } from '../../types/Stickers.preload.ts';
+import {
+  getInstalledStickerPacksForBackup,
+  isValidStickerPackIdAndKey,
+} from '../../types/Stickers.preload.ts';
 import { MAX_FAVORITE_STICKERS } from '../../util/Stickers.std.ts';
 import {
   isPniString,
@@ -172,13 +175,17 @@ import {
 } from '../../util/Settings.dom.ts';
 import { KIBIBYTE } from '../../types/AttachmentSize.std.ts';
 import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import {
+  getProfileAvatarPath,
+  getProfileAvatarUrl,
+} from '../../util/profileAvatarUrl.preload.ts';
 import { ChatFolderType } from '../../types/ChatFolder.std.ts';
 import { canIncludeExpiringMessageInBackup } from './util/expiration.std.ts';
 import type { PinnedMessage } from '../../types/PinnedMessage.std.ts';
 import type { ThemeType } from '../../util/preload.sandbox.ts';
 import { safeParseStrict } from '../../util/schemas.std.ts';
 import type { WithRequiredProperties } from '../../types/Util.std.ts';
-import type { Emoji } from '../../axo/emoji.std.ts';
+import type { Emoji } from '@signalapp/emoji';
 import { canHaveSharedName } from '../../util/getTitle.dom.ts';
 
 const { isNumber } = lodash;
@@ -990,6 +997,10 @@ export class BackupExportStream {
     const themeSetting = await window.Events.getThemeSetting();
     const appTheme = toAppTheme(themeSetting);
 
+    const avatar = itemStorage.get('avatarUrl');
+    const avatarUrl = avatar != null ? getProfileAvatarUrl(avatar) : null;
+    const avatarUrlPath = avatar != null ? getProfileAvatarPath(avatar) : null;
+
     return {
       profileKey: itemStorage.get('profileKey') ?? null,
       username,
@@ -1003,7 +1014,8 @@ export class BackupExportStream {
         : null,
       givenName: me.get('profileName') ?? null,
       familyName: me.get('profileFamilyName') ?? null,
-      avatarUrlPath: itemStorage.get('avatarUrl') ?? null,
+      avatarUrlPath,
+      avatarUrl,
       backupsSubscriberData,
       donationSubscriberData:
         Bytes.isNotEmpty(subscriberId) && currencyCode
@@ -1308,9 +1320,13 @@ export class BackupExportStream {
 
       strictAssert(recipientId != null, 'recipientId must exist');
 
-      const blockedItem = convo.serviceId
+      const blockedServiceId = convo.serviceId
         ? itemStorage.blocked.getBlockedServiceIds().get(convo.serviceId)
         : undefined;
+      const blockedE164 = convo.e164
+        ? itemStorage.blocked.getBlockedNumbers().get(convo.e164)
+        : undefined;
+      const blockedItem = blockedServiceId ?? blockedE164;
 
       return {
         id: recipientId,
@@ -1495,6 +1511,7 @@ export class BackupExportStream {
               announcementsOnly: convo.announcementsOnly === true,
               terminated: convo.terminated === true,
             },
+            deletedTombstone: convo.deleteData === true,
           },
         },
       };
@@ -1906,19 +1923,29 @@ export class BackupExportStream {
         },
       };
     } else if (sticker) {
+      const packId = Bytes.fromHex(sticker.packId);
+      const packKey = Bytes.fromBase64(sticker.packKey);
+      if (
+        sticker.data == null ||
+        !isValidStickerPackIdAndKey(packId, packKey)
+      ) {
+        log.warn(`${message.sent_at}: Dropping invalid sticker message`);
+        return undefined;
+      }
+
+      const data = await this.#processAttachment({
+        attachment: sticker.data,
+        messageReceivedAt: message.received_at,
+      });
+
       item = {
         stickerMessage: {
           sticker: {
             emoji: sticker.emoji ?? null,
-            packId: Bytes.fromHex(sticker.packId),
-            packKey: Bytes.fromBase64(sticker.packKey),
+            packId,
+            packKey,
             stickerId: sticker.stickerId,
-            data: sticker.data
-              ? await this.#processAttachment({
-                  attachment: sticker.data,
-                  messageReceivedAt: message.received_at,
-                })
-              : null,
+            data,
           },
           reactions: this.#getMessageReactions(message),
         },
@@ -3002,6 +3029,7 @@ export class BackupExportStream {
             groupMemberRemovedUpdate: {
               removerAci: from ? this.#aciToBytesOrNull(from) : null,
               removedAci: this.#aciToBytes(detail.aci),
+              deleteData: detail.deleteData ? detail.deleteData : null,
             },
           },
         });
@@ -3195,6 +3223,7 @@ export class BackupExportStream {
           update: {
             groupTerminateChangeUpdate: {
               updaterAci: from ? this.#aciToBytesOrNull(from) : null,
+              deleteData: detail.deleteData ? detail.deleteData : null,
             },
           },
         });
@@ -3746,10 +3775,16 @@ export class BackupExportStream {
       'bodyAttachment' | 'body' | 'bodyRanges' | 'received_at'
     >
   ): Promise<Backups.DirectStoryReplyMessage.TextReply.Params> {
+    // Body ranges and long text are only valid together with a body
+    if (!message.body) {
+      return { longText: null, text: null };
+    }
+
     const includeLongTextAttachment =
       message.bodyAttachment && !isDownloaded(message.bodyAttachment);
-    const bodyRanges = this.#toBodyRanges(message.bodyRanges);
-    const includeText = Boolean(message.body) || Boolean(bodyRanges?.length);
+    const maxBodyLength = includeLongTextAttachment
+      ? MAX_MESSAGE_BODY_BYTE_LENGTH
+      : MAX_BACKUP_MESSAGE_BODY_BYTE_LENGTH;
 
     return {
       longText:
@@ -3761,19 +3796,10 @@ export class BackupExportStream {
               messageReceivedAt: message.received_at,
             })
           : null,
-      text: includeText
-        ? {
-            body: message.body
-              ? trimBody(
-                  message.body,
-                  includeLongTextAttachment
-                    ? MAX_MESSAGE_BODY_BYTE_LENGTH
-                    : MAX_BACKUP_MESSAGE_BODY_BYTE_LENGTH
-                )
-              : null,
-            bodyRanges,
-          }
-        : null,
+      text: {
+        body: trimBody(message.body, maxBodyLength),
+        bodyRanges: this.#toBodyRanges(message.bodyRanges),
+      },
     };
   }
 

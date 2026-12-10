@@ -43,7 +43,7 @@ import MemberRoleEnum = Proto.Member.Role;
 import type { MessageRequestResponseEvent } from './types/MessageRequestResponseEvent.std.ts';
 import type { QuotedMessageForComposerType } from './state/ducks/composer.preload.ts';
 import type { SEALED_SENDER } from './types/SealedSender.std.ts';
-import type { Emoji } from './axo/emoji.std.ts';
+import type { Emoji } from '@signalapp/emoji';
 
 export type LastMessageStatus =
   | 'paused'
@@ -524,6 +524,7 @@ export type ConversationAttributesType = {
   };
   announcementsOnly?: boolean;
   terminated?: boolean;
+  deleteData?: boolean;
   avatar?: ContactAvatarType | null;
   // Fork addition (decision F36): which photo this chat shows, the one from
   // the phone's contacts or the Signal profile photo. Unset follows the
