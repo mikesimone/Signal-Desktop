@@ -49,6 +49,7 @@ import { CustomPhotos } from './customPhotos.mjs';
 import { Immich } from './immich.mjs';
 import { KeywordAlerts } from './keywords.mjs';
 import { ViewPrefs } from './viewPrefs.mjs';
+import { GroupBackgrounds } from './groupBackgrounds.mjs';
 import { AutoReply } from './autoReply.mjs';
 import { AutoSave } from './autoSave.mjs';
 import { Transcriber } from './transcriber.mjs';
@@ -201,6 +202,9 @@ const bridge = new Bridge({
     // Auto-reply and auto-save (decision F56).
     if (event.event === 'message.added') {
       autoReply.handle(event.data, store.get(event.data.conversationId));
+      groupBackgrounds
+        .handle(event.data, store.get(event.data.conversationId))
+        .catch(error => log(`group background: ${error.message}`));
     }
     if (event.event === 'message.added' || event.event === 'message.updated') {
       autoSave.handle(event.data, store.get(event.data.conversationId));
@@ -270,6 +274,15 @@ const transcriber = new Transcriber(join(configDir, 'transcripts.json'), {
   log,
   onText: item => web?.broadcast('transcript.ready', item),
 });
+// Group backgrounds (decision F71).
+const groupBackgrounds = new GroupBackgrounds(
+  configDir ? join(configDir, 'group-backgrounds.json') : null,
+  {
+    bridge,
+    onChange: all => web?.broadcast('groupBackgrounds.changed', all),
+  }
+);
+
 const autoSave = new AutoSave(join(configDir, 'auto-save.json'), {
   bridge,
   immich,
@@ -308,6 +321,7 @@ web = createWebServer({
   reminders,
   keywords: new KeywordAlerts(join(configDir, 'keywords.json')),
   viewPrefs: new ViewPrefs(join(configDir, 'view-prefs.json')),
+  groupBackgrounds,
   customPhotos: new CustomPhotos(
     configDir ? join(configDir, 'custom-photos') : null
   ),

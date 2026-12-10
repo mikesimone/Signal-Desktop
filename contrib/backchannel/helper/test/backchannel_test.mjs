@@ -4,6 +4,7 @@
 // End-to-end tests: the real helper process against FakeBridge.
 //   node --test contrib/backchannel/helper/test/
 
+import { GroupBackgrounds } from '../groupBackgrounds.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
@@ -2400,5 +2401,91 @@ describe('voice-note transcripts', () => {
       server.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('group backgrounds (F71)', () => {
+  const marker = '\u2063\u2061';
+  const group = { id: 'g1', type: 'group' };
+  const photo = { contentType: 'image/jpeg' };
+  function bridgeWith(members) {
+    return {
+      async call(method) {
+        assert.equal(method, 'conversations.getDetails');
+        return { details: { members } };
+      },
+    };
+  }
+  it("takes only an admin's marker photo, and its removal", async () => {
+    const changes = [];
+    const bg = new GroupBackgrounds(null, {
+      bridge: bridgeWith([
+        { conversationId: 'admin', admin: true, me: false },
+        { conversationId: 'pleb', admin: false, me: false },
+      ]),
+      onChange: all => changes.push(all),
+    });
+    const base = { conversationId: 'g1', direction: 'incoming', sentAt: 5 };
+    await bg.handle(
+      {
+        ...base,
+        id: 'x',
+        authorConversationId: 'pleb',
+        body: `New${marker}`,
+        attachments: [photo],
+      },
+      group
+    );
+    assert.deepEqual(bg.all(), {});
+    await bg.handle(
+      {
+        ...base,
+        id: 'm1',
+        authorConversationId: 'admin',
+        body: `hi`,
+        attachments: [photo],
+      },
+      group
+    );
+    assert.deepEqual(bg.all(), {});
+    await bg.handle(
+      {
+        ...base,
+        id: 'm2',
+        authorConversationId: 'admin',
+        body: `New${marker}`,
+        attachments: [photo],
+      },
+      group
+    );
+    assert.equal(bg.all().g1.messageId, 'm2');
+    await bg.handle(
+      {
+        ...base,
+        id: 'm3',
+        sentAt: 9,
+        authorConversationId: 'admin',
+        body: `Removed${marker}`,
+        attachments: [],
+      },
+      group
+    );
+    assert.deepEqual(bg.all(), {});
+    assert.equal(changes.length, 2);
+  });
+  it('ignores markers outside groups', async () => {
+    const bg = new GroupBackgrounds(null, { bridge: bridgeWith([]) });
+    await bg.handle(
+      {
+        id: 'm',
+        conversationId: 'd',
+        direction: 'outgoing',
+        sentAt: 1,
+        body: `x${marker}`,
+        attachments: [photo],
+      },
+      { id: 'd', type: 'direct' }
+    );
+    assert.deepEqual(bg.all(), {});
   });
 });

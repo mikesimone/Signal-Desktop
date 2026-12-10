@@ -4581,3 +4581,15 @@ body.resizing-columns {
     display: none;
   }
 }
+
+/* Group backgrounds (decision F71) */
+.messages.with-background {
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--bg) 72%, transparent),
+      color-mix(in srgb, var(--bg) 72%, transparent)
+    ),
+    var(--chat-background);
+  background-size: cover;
+  background-position: center;
+}
