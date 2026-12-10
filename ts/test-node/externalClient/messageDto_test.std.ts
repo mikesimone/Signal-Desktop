@@ -18,7 +18,7 @@ import { DurationInSeconds } from '../../util/durations/duration-in-seconds.std.
 import type { AciString } from '../../types/ServiceId.std.ts';
 import { IMAGE_PNG } from '../../types/MIME.std.ts';
 import { BodyRange } from '../../types/BodyRange.std.ts';
-import type { Emoji } from '../../axo/emoji.std.ts';
+import type { Emoji } from '@signalapp/emoji';
 
 const ALICE_ACI = '00000000-0000-4000-8000-00000000000a' as AciString;
 const BOB_ACI = '00000000-0000-4000-8000-00000000000b' as AciString;
