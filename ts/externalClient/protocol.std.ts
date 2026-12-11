@@ -171,6 +171,7 @@ export const Method = {
   ConversationsSetTyping: 'conversations.setTyping',
   ConversationsUpdate: 'conversations.update',
   ConversationsGetDetails: 'conversations.getDetails',
+  ConversationsGetSyncKeys: 'conversations.getSyncKeys',
   MessagesSearch: 'messages.search',
   ContactsList: 'contacts.list',
   ConversationsFind: 'conversations.find',
@@ -232,6 +233,7 @@ export const SERVICE_METHOD_CAPABILITIES = {
   [Method.ConversationsSetTyping]: Capability.TypingSend,
   [Method.ConversationsUpdate]: Capability.ConversationsManage,
   [Method.ConversationsGetDetails]: Capability.ContactsRead,
+  [Method.ConversationsGetSyncKeys]: Capability.ContactsRead,
   [Method.MessagesSearch]: Capability.MessagesRead,
   [Method.ContactsList]: Capability.ContactsRead,
   [Method.ConversationsFind]: Capability.ConversationsCreate,
@@ -1526,6 +1528,20 @@ export type ConversationsGetDetailsResultType = Readonly<{
   details: ConversationDetailsDTO;
 }>;
 
+// Fork addition (decision F73): the same key for a chat on every device of
+// the account, so Backchannel apps can sync per-chat settings through Note
+// to Self. First 32 hex chars of SHA-256 over "aci:<ACI>" (1:1 chats) or
+// "group:<hex of the group id bytes>" (groups); one-way, so no service or
+// group id reaches clients. Chats without an ACI have none.
+export const conversationsGetSyncKeysParamsSchema = z.object({}).strict();
+export type ConversationsGetSyncKeysParamsType = z.infer<
+  typeof conversationsGetSyncKeysParamsSchema
+>;
+export type ConversationsGetSyncKeysResultType = Readonly<{
+  // conversationId -> key, for listed chats.
+  keys: Readonly<Record<string, string>>;
+}>;
+
 // Fork addition: Signal's message search (decision F17), the same full-text
 // query as Signal's search box, across all chats or in one.
 export const messagesSearchParamsSchema = z
@@ -1855,6 +1871,7 @@ export const SERVICE_PARAM_SCHEMAS = {
   [Method.ConversationsSetTyping]: conversationsSetTypingParamsSchema,
   [Method.ConversationsUpdate]: conversationsUpdateParamsSchema,
   [Method.ConversationsGetDetails]: conversationsGetDetailsParamsSchema,
+  [Method.ConversationsGetSyncKeys]: conversationsGetSyncKeysParamsSchema,
   [Method.MessagesSearch]: messagesSearchParamsSchema,
   [Method.ContactsList]: contactsListParamsSchema,
   [Method.ConversationsFind]: conversationsFindParamsSchema,

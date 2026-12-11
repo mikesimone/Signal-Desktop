@@ -239,6 +239,7 @@ export function createWebServer({
   stars = null,
   customPhotos = null,
   chatBackgrounds = null,
+  chatBackgroundSync = null,
   immich = null,
   reminders = null,
   keywords = null,
@@ -1146,6 +1147,10 @@ export function createWebServer({
       broadcast('chatBackgrounds.changed', {
         versions: chatBackgrounds.versions(),
       });
+      // Your other devices follow (decision F73).
+      chatBackgroundSync
+        ?.publish(conversationId, bytes.length > 0 ? bytes : null)
+        .catch(error => log(`chat background sync: ${error.message}`));
       sendJson(res, 200, { versions: chatBackgrounds.versions() });
       return;
     }

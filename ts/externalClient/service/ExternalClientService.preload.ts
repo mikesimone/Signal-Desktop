@@ -38,7 +38,7 @@ import {
   votePoll,
 } from './ExternalClientOutgoing.preload.ts';
 import { updateConversation } from './ExternalClientChats.preload.ts';
-import { getDetails } from './ExternalClientDetails.preload.ts';
+import { getDetails, getSyncKeys } from './ExternalClientDetails.preload.ts';
 import { updateGroup } from './ExternalClientGroups.preload.ts';
 import { locateQuote } from './ExternalClientQuotes.preload.ts';
 import { fetchLinkPreview } from './ExternalClientLinkPreviews.preload.ts';
@@ -524,6 +524,13 @@ async function dispatch(
       }
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
       return params.success ? getDetails(params.data) : invalid;
+    }
+    case Method.ConversationsGetSyncKeys: {
+      if (!window.ConversationController.isInitialFetchComplete()) {
+        return notReady;
+      }
+      const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
+      return params.success ? getSyncKeys() : invalid;
     }
     case Method.ContactsList: {
       if (!window.ConversationController.isInitialFetchComplete()) {

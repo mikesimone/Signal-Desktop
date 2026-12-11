@@ -5,6 +5,11 @@
 //   node --test contrib/backchannel/helper/test/
 
 import { GroupBackgrounds } from '../groupBackgrounds.mjs';
+import {
+  ChatBackgroundSync,
+  chatBackgroundBody,
+} from '../chatBackgroundSync.mjs';
+import { CustomPhotos } from '../customPhotos.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {
@@ -2521,5 +2526,98 @@ describe('group backgrounds (F71)', () => {
       { id: 'd', type: 'direct' }
     );
     assert.deepEqual(bg.all(), {});
+  });
+});
+
+describe('chat background sync (F73)', () => {
+  const key = 'a'.repeat(32);
+  const nts = { id: 'nts', type: 'direct', noteToSelf: true };
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+  function setup() {
+    const dir = mkdtempSync(join(tmpdir(), 'cbs-'));
+    const calls = [];
+    const bridge = {
+      async call(method, params) {
+        calls.push({ method, params });
+        if (method === 'conversations.getSyncKeys') {
+          return { keys: { c1: key } };
+        }
+        if (method === 'attachments.read') {
+          return {
+            size: jpeg.length,
+            data: (params.offset === 0 ? jpeg : Buffer.alloc(0)).toString(
+              'base64'
+            ),
+          };
+        }
+        if (method === 'messages.sendText') {
+          return { message: { id: 'sent', sentAt: 500 } };
+        }
+        return {};
+      },
+    };
+    const backgrounds = new CustomPhotos(join(dir, 'bg'));
+    let changes = 0;
+    const sync = new ChatBackgroundSync(join(dir, 'sync.json'), {
+      bridge,
+      backgrounds,
+      upload: async () => 'up1',
+      noteToSelfId: () => 'nts',
+      onChange: () => {
+        changes += 1;
+      },
+    });
+    return { dir, calls, backgrounds, sync, changes: () => changes };
+  }
+  const marker = (sentAt, set, extra = {}) => ({
+    id: `m${sentAt}`,
+    conversationId: 'nts',
+    direction: 'outgoing',
+    sentAt,
+    body: chatBackgroundBody(key, set),
+    attachments: set ? [{ contentType: 'image/jpeg' }] : [],
+    ...extra,
+  });
+
+  it('applies your own Note to Self markers, newest wins', async () => {
+    const { dir, backgrounds, sync, changes } = setup();
+    try {
+      await sync.handle(marker(100, true), nts);
+      assert.ok(backgrounds.get('c1'));
+      assert.equal(changes(), 1);
+      // Older, someone else's, or outside Note to Self: ignored.
+      await sync.handle(marker(50, false), nts);
+      await sync.handle(marker(200, false, { direction: 'incoming' }), nts);
+      await sync.handle(marker(200, false), { id: 'c1', type: 'direct' });
+      assert.ok(backgrounds.get('c1'));
+      await sync.handle(marker(300, false), nts);
+      assert.equal(backgrounds.get('c1'), null);
+      assert.equal(changes(), 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('tells your other devices, and ignores its own copy', async () => {
+    const { dir, calls, backgrounds, sync, changes } = setup();
+    try {
+      await sync.publish('c1', jpeg);
+      const send = calls.find(c => c.method === 'messages.sendText');
+      assert.deepEqual(send.params, {
+        conversationId: 'nts',
+        body: `Chat background set (Backchannel)\n#${key}\u2063\u2060`,
+        attachmentUploadIds: ['up1'],
+      });
+      await sync.handle(marker(500, true), nts);
+      assert.equal(changes(), 0);
+      assert.equal(backgrounds.get('c1'), null);
+      await sync.publish('unknown', jpeg);
+      assert.equal(
+        calls.filter(c => c.method === 'messages.sendText').length,
+        1
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

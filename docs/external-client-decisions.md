@@ -1560,3 +1560,26 @@ WHY: Mike's request of 2026-12-09 (Android first; Web for parity).
 - Your own background beats a group's admin-set one (F71) while it's set.
 
 WHY: Mike's request of 2026-12-10 (no way to set a background for one chat).
+
+## F73. Chat backgrounds sync with Backchannel Android, and come from Immich
+
+- New bridge method conversations.getSyncKeys (contacts.read, no new
+  Allow): conversationId -> a key that's the same for that chat on every
+  device of the account: the first 32 hex chars of SHA-256 over
+  "aci:<ACI, lowercase>" for 1:1 chats or "group:<hex of the group id
+  bytes>" for groups. One-way, so the DTO rule (no service or group ids to
+  clients) holds. Chats without an ACI have no key.
+- Setting or removing your own background (F72) sends a message to Note
+  to Self: "Chat background set (Backchannel)\n#<key>" with the picture,
+  or "Chat background removed (Backchannel)\n#<key>" without, ending in
+  U+2063 U+2060 (MARKERS.md, shared with Android). Signal syncs it to
+  every linked device.
+- The helper (chatBackgroundSync.mjs) applies only your own markers in
+  Note to Self; the newest per key wins (chat-background-sync.json, mode
+  600). It copies the picture into chat-backgrounds/, asking Signal to
+  download it first when needed. The page hides marker messages and they
+  don't leave Note to Self unread (F52).
+- "Background from Immich…" in a chat's details, when Immich is connected,
+  opens the Immich picker (F48) and uses the first photo picked.
+
+WHY: Mike's request of 2026-12-11 (both apps).

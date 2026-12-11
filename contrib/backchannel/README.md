@@ -96,8 +96,9 @@ Backchannel does. Each new one is added here when it ships.
   whole group from the group's details; every Backchannel member (web or
   Android) sees it. Signal's chat wallpapers are per device only.
 - **Your own chat background.** Pick a picture for any chat in its
-  details; only you see it, on every Backchannel page. Signal Desktop has
-  no chat wallpapers.
+  details, from your computer or your Immich; only you see it. It follows
+  you to Backchannel on your phone and back. Signal Desktop has no chat
+  wallpapers, and Signal's phone wallpapers don't sync.
 - **Edit and tag when forwarding.** Signal lets you edit a forward's text;
   Backchannel also lets you @mention people. Each chat gets a real tag
   where that person is in the group, and plain "@Name" text elsewhere.

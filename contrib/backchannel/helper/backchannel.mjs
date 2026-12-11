@@ -45,6 +45,7 @@ import { ContactPhotoRefresh } from './contactPhotos.mjs';
 import { largeEmojiFontLoader } from './fonts.mjs';
 import { PrivateReplies } from './privateReplies.mjs';
 import { Stars } from './stars.mjs';
+import { ChatBackgroundSync } from './chatBackgroundSync.mjs';
 import { CustomPhotos, MAX_CHAT_BACKGROUND_BYTES } from './customPhotos.mjs';
 import { Immich } from './immich.mjs';
 import { KeywordAlerts } from './keywords.mjs';
@@ -207,6 +208,10 @@ const bridge = new Bridge({
         .catch(error => log(`group background: ${error.message}`));
     }
     if (event.event === 'message.added' || event.event === 'message.updated') {
+      // Your own chat backgrounds from your other devices (decision F73).
+      chatBackgroundSync
+        .handle(event.data, store.get(event.data.conversationId))
+        .catch(error => log(`chat background sync: ${error.message}`));
       autoSave.handle(event.data, store.get(event.data.conversationId));
       // Voice-note transcripts (decision F60).
       transcriber.handle(event.data);
@@ -283,6 +288,27 @@ const groupBackgrounds = new GroupBackgrounds(
   }
 );
 
+// Your own chat backgrounds (decisions F72, F73).
+const chatBackgrounds = new CustomPhotos(
+  configDir ? join(configDir, 'chat-backgrounds') : null,
+  { maxBytes: MAX_CHAT_BACKGROUND_BYTES }
+);
+const chatBackgroundSync = new ChatBackgroundSync(
+  configDir ? join(configDir, 'chat-background-sync.json') : null,
+  {
+    bridge,
+    backgrounds: chatBackgrounds,
+    upload: (stream, options) => web.uploadStream(stream, options),
+    noteToSelfId: () =>
+      store.snapshot().conversations.find(c => c.noteToSelf)?.id ?? null,
+    onChange: () =>
+      web?.broadcast('chatBackgrounds.changed', {
+        versions: chatBackgrounds.versions(),
+      }),
+    log,
+  }
+);
+
 const autoSave = new AutoSave(join(configDir, 'auto-save.json'), {
   bridge,
   immich,
@@ -325,10 +351,8 @@ web = createWebServer({
   customPhotos: new CustomPhotos(
     configDir ? join(configDir, 'custom-photos') : null
   ),
-  chatBackgrounds: new CustomPhotos(
-    configDir ? join(configDir, 'chat-backgrounds') : null,
-    { maxBytes: MAX_CHAT_BACKGROUND_BYTES }
-  ),
+  chatBackgrounds,
+  chatBackgroundSync,
   scheduled,
   contactPhotos,
   log,

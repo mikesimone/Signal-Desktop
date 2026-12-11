@@ -3441,6 +3441,9 @@ const AUTO_REPLY_MARKER = '\u2063\u2062';
 // Group backgrounds (decision F71): an admin's photo ending in this sets
 // the group's chat background; such messages aren't shown.
 const GROUP_BACKGROUND_MARKER = '\u2063\u2061';
+// Your own chat backgrounds from your other devices (decision F73), sent to
+// Note to Self; not shown either.
+const CHAT_BACKGROUND_MARKER = '\u2063\u2060';
 
 function isSilent(m) {
   return Boolean(m.body?.endsWith(SILENT_MARKER));
@@ -3454,7 +3457,10 @@ function withoutMarkers(m) {
 }
 
 function putMessage(message) {
-  if (message.body?.endsWith(GROUP_BACKGROUND_MARKER)) {
+  if (
+    message.body?.endsWith(GROUP_BACKGROUND_MARKER) ||
+    message.body?.endsWith(CHAT_BACKGROUND_MARKER)
+  ) {
     messages.delete(message.id);
     return;
   }
@@ -4135,6 +4141,18 @@ function renderDetails(c, d) {
     ownBg.title = 'Only you see it, on every Backchannel page';
     ownBg.addEventListener('click', () => pickChatBackground(c.id));
     rows.at(-1).append(ownBg);
+    if (immichConnected) {
+      const fromImmich = el(
+        'button',
+        'setting-button',
+        'Background from Immich…'
+      );
+      fromImmich.type = 'button';
+      fromImmich.addEventListener('click', () =>
+        pickChatBackgroundFromImmich(c.id)
+      );
+      rows.at(-1).append(fromImmich);
+    }
     if (chatBackgroundVersions[c.id]) {
       const ownRemove = el(
         'button',
@@ -6069,6 +6087,39 @@ async function changeChatBackground(conversationId, photo) {
   }
 }
 
+// Immich as a source (decision F73): shown when Immich is connected.
+let immichConnected = false;
+
+async function loadImmichConnected() {
+  try {
+    immichConnected = Boolean((await api('api/immich/status')).connected);
+  } catch {
+    immichConnected = false;
+  }
+}
+
+async function pickChatBackgroundFromImmich(conversationId) {
+  closeDetails();
+  if (selectedId !== conversationId) {
+    await selectConversation(conversationId);
+  }
+  openImmich(async files => {
+    const file = files.find(f => f.type.startsWith('image/'));
+    if (!file) {
+      toast('Pick a photo for the background.');
+      return;
+    }
+    let photo;
+    try {
+      photo = await scaledPhoto(file);
+    } catch {
+      toast("That file isn't a picture.");
+      return;
+    }
+    await changeChatBackground(conversationId, photo);
+  });
+}
+
 function pickChatBackground(conversationId) {
   const input = el('input');
   input.type = 'file';
@@ -6091,6 +6142,7 @@ function pickChatBackground(conversationId) {
 }
 
 loadChatBackgrounds();
+loadImmichConnected();
 
 // --- Immich picker (decision F48) ------------------------------------------
 
@@ -6123,6 +6175,7 @@ async function openImmich(onAttach = addDrafts) {
   $('immich-foot').replaceChildren();
   try {
     immichState.status = await api('api/immich/status');
+    immichConnected = Boolean(immichState.status.connected);
   } catch (error) {
     immichState.status = { connected: false };
   }
@@ -8734,6 +8787,7 @@ function connectEvents() {
     if (
       target?.noteToSelf &&
       m.direction === 'outgoing' &&
+      !m.body?.endsWith(CHAT_BACKGROUND_MARKER) &&
       Date.now() - m.sentAt < 60_000
     ) {
       if (selectedId === target.id) {

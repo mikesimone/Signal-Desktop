@@ -1,7 +1,9 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createHash } from 'node:crypto';
 import { SignalService as Proto } from '../../protobuf/index.std.ts';
+import * as Bytes from '../../Bytes.std.ts';
 import type { ConversationModel } from '../../models/conversations.preload.ts';
 import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import { getAvatar } from '../../util/avatarUtils.preload.ts';
@@ -11,12 +13,14 @@ import type {
   ConversationDetailsDTO,
   ConversationsGetDetailsParamsType,
   ConversationsGetDetailsResultType,
+  ConversationsGetSyncKeysResultType,
   DetailsMemberDTO,
   GroupInviteDTO,
   GroupRequestDTO,
   PhotoSourcesDTO,
 } from '../protocol.std.ts';
 import { ErrorCode } from '../protocol.std.ts';
+import { isListedConversation } from '../conversationDto.std.ts';
 import {
   getDtoContext,
   getGroupMemberContact,
@@ -205,5 +209,35 @@ export function getDetails({
     photo: isGroup || conversation.isMe ? null : getPhotoSources(model),
   };
   const value: ConversationsGetDetailsResultType = { details };
+  return { ok: true, value };
+}
+
+// Fork addition (decision F73): see conversations.getSyncKeys in protocol.
+export function getSyncKeyFor(model: ConversationModel): string | null {
+  let source: string | null = null;
+  const groupId = model.get('groupId');
+  if (model.get('type') === 'group') {
+    source = groupId ? `group:${Bytes.toHex(Bytes.fromBase64(groupId))}` : null;
+  } else {
+    const aci = model.getAci();
+    source = aci ? `aci:${aci.toLowerCase()}` : null;
+  }
+  return source
+    ? createHash('sha256').update(source, 'utf8').digest('hex').slice(0, 32)
+    : null;
+}
+
+export function getSyncKeys(): ServiceResultType {
+  const keys: Record<string, string> = {};
+  for (const model of window.ConversationController.getAll()) {
+    if (!isListedConversation(model.format())) {
+      continue;
+    }
+    const key = getSyncKeyFor(model);
+    if (key) {
+      keys[model.id] = key;
+    }
+  }
+  const value: ConversationsGetSyncKeysResultType = { keys };
   return { ok: true, value };
 }
