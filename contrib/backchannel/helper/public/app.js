@@ -6593,6 +6593,13 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-11',
+    [
+      'Chat backgrounds can come from Immich, and follow you between Backchannel on your phone and here.',
+      "Immich picker: Recent shows only timeline photos that aren't in an album; albums still show everything in them, archived photos too.",
+    ],
+  ],
+  [
     '2026-12-10',
     [
       "Chat background for any chat: pick Chat background… in the chat's details. Only you see it, and it beats a group's own background.",

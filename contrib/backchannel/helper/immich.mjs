@@ -173,14 +173,37 @@ export class Immich {
     return { ok: true };
   }
 
+  // Recent (Mike 2026-12-11): only timeline photos that are in no album, so
+  // the first page isn't cluttered. An album shows all of its photos,
+  // archived ones too.
   async recent(page = 1, albumId = null) {
     const body = { page, size: PAGE_SIZE, order: 'desc' };
     if (albumId) {
       body.albumIds = [albumId];
+      return this.#assets(
+        await this.#json(this.#config, 'POST', '/api/search/metadata', body)
+      );
     }
-    return this.#assets(
-      await this.#json(this.#config, 'POST', '/api/search/metadata', body)
-    );
+    body.isNotInAlbum = true;
+    try {
+      return this.#assets(
+        await this.#json(this.#config, 'POST', '/api/search/metadata', {
+          ...body,
+          visibility: 'timeline',
+        })
+      );
+    } catch (error) {
+      // Immich before 1.133 has isArchived instead of visibility.
+      if (error.status !== 400) {
+        throw error;
+      }
+      return this.#assets(
+        await this.#json(this.#config, 'POST', '/api/search/metadata', {
+          ...body,
+          isArchived: false,
+        })
+      );
+    }
   }
 
   async search(query, page = 1) {
@@ -318,6 +341,7 @@ export class Immich {
     if (!res.ok) {
       throw Object.assign(new Error(`HTTP ${res.status}`), {
         code: 'IMMICH_ERROR',
+        status: res.status,
       });
     }
     return res;

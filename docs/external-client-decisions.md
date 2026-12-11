@@ -1583,3 +1583,13 @@ WHY: Mike's request of 2026-12-10 (no way to set a background for one chat).
   opens the Immich picker (F48) and uses the first photo picked.
 
 WHY: Mike's request of 2026-12-11 (both apps).
+
+## F74. Immich picker: Recent shows only timeline photos in no album
+
+- The picker's first page (Recent) asks Immich's metadata search for
+  isNotInAlbum and visibility "timeline" (isArchived false on Immich
+  before 1.133, tried when the first ask gets a 400). An album's page still
+  lists everything in the album, archived photos included.
+
+WHY: Mike's request of 2026-12-11 ("shit gets too cluttered"); Android
+gets the same in its next submitted release.

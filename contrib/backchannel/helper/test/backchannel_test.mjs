@@ -1688,7 +1688,7 @@ describe('backchannel helper', () => {
 
   it('proxies Immich and never hands back the key', async () => {
     const seen = [];
-    const immich = createServer((req, res) => {
+    const immich = createServer(async (req, res) => {
       seen.push({ method: req.method, url: req.url });
       if (req.url.startsWith('/api/auth/') || req.url === '/api/api-keys') {
         let raw = '';
@@ -1729,6 +1729,10 @@ describe('backchannel helper', () => {
           ])
         );
       } else if (req.url === '/api/search/metadata') {
+        let raw = '';
+        req.on('data', d => (raw += d));
+        await new Promise(r => req.on('end', r));
+        seen.at(-1).body = JSON.parse(raw);
         res.end(
           JSON.stringify({
             assets: {
@@ -1789,6 +1793,17 @@ describe('backchannel helper', () => {
       const { items, nextPage } = JSON.parse(recent.text);
       assert.equal(items[0].id, 'abc1');
       assert.equal(nextPage, 2);
+      // Recent: timeline photos in no album only (Mike 2026-12-11).
+      const asked = seen.findLast(r => r.url === '/api/search/metadata').body;
+      assert.equal(asked.isNotInAlbum, true);
+      assert.equal(asked.visibility, 'timeline');
+      await http(port, {
+        path: `/${helper.token}/api/immich/recent?page=1&albumId=a1`,
+      });
+      const inAlbum = seen.findLast(r => r.url === '/api/search/metadata').body;
+      assert.deepEqual(inAlbum.albumIds, ['a1']);
+      assert.equal(inAlbum.isNotInAlbum, undefined);
+      assert.equal(inAlbum.visibility, undefined);
       const original = await http(port, {
         path: `/${helper.token}/api/immich/original?id=abc1&mimeType=image%2Fheic`,
       });
