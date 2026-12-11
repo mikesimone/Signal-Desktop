@@ -1,9 +1,7 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createHash } from 'node:crypto';
 import { SignalService as Proto } from '../../protobuf/index.std.ts';
-import * as Bytes from '../../Bytes.std.ts';
 import type { ConversationModel } from '../../models/conversations.preload.ts';
 import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import { getAvatar } from '../../util/avatarUtils.preload.ts';
@@ -214,17 +212,12 @@ export function getDetails({
 
 // Fork addition (decision F73): see conversations.getSyncKeys in protocol.
 export function getSyncKeyFor(model: ConversationModel): string | null {
-  let source: string | null = null;
-  const groupId = model.get('groupId');
   if (model.get('type') === 'group') {
-    source = groupId ? `group:${Bytes.toHex(Bytes.fromBase64(groupId))}` : null;
-  } else {
-    const aci = model.getAci();
-    source = aci ? `aci:${aci.toLowerCase()}` : null;
+    const groupId = model.get('groupId');
+    return groupId ? `group:${groupId}` : null;
   }
-  return source
-    ? createHash('sha256').update(source, 'utf8').digest('hex').slice(0, 32)
-    : null;
+  const aci = model.getAci();
+  return aci ? `aci:${aci.toLowerCase()}` : null;
 }
 
 export function getSyncKeys(): ServiceResultType {

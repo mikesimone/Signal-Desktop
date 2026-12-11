@@ -1563,22 +1563,22 @@ WHY: Mike's request of 2026-12-10 (no way to set a background for one chat).
 
 ## F73. Chat backgrounds sync with Backchannel Android, and come from Immich
 
+- Format is Backchannel Android's (MARKERS.md, bb099cc31f): a message to
+  Note to Self, "Chat background (Backchannel)\nbc-bg:<key>" ending in
+  U+2063 U+2060, with the picture as its image attachment; no attachment
+  removes it. Signal syncs it to every linked device.
 - New bridge method conversations.getSyncKeys (contacts.read, no new
-  Allow): conversationId -> a key that's the same for that chat on every
-  device of the account: the first 32 hex chars of SHA-256 over
-  "aci:<ACI, lowercase>" for 1:1 chats or "group:<hex of the group id
-  bytes>" for groups. One-way, so the DTO rule (no service or group ids to
-  clients) holds. Chats without an ACI have no key.
-- Setting or removing your own background (F72) sends a message to Note
-  to Self: "Chat background set (Backchannel)\n#<key>" with the picture,
-  or "Chat background removed (Backchannel)\n#<key>" without, ending in
-  U+2063 U+2060 (MARKERS.md, shared with Android). Signal syncs it to
-  every linked device.
+  Allow): conversationId -> <key>, "aci:<ACI, lowercase>" for 1:1 chats or
+  "group:<group id, standard base64>" for groups. A deliberate exception to
+  the DTO's no-internal-ids rule, needed to match Android. Chats without an
+  ACI have no key.
 - The helper (chatBackgroundSync.mjs) applies only your own markers in
   Note to Self; the newest per key wins (chat-background-sync.json, mode
-  600). It copies the picture into chat-backgrounds/, asking Signal to
-  download it first when needed. The page hides marker messages and they
-  don't leave Note to Self unread (F52).
+  600). It copies the picture into chat-backgrounds/ (F72), asking Signal
+  to download it first when needed. Setting or removing a background on
+  the page sends the marker. Web hides marker messages (they don't leave
+  Note to Self unread, F52) but doesn't delete them, so another device can
+  still fetch the picture; Android deletes them.
 - "Background from Immich…" in a chat's details, when Immich is connected,
   opens the Immich picker (F48) and uses the first photo picked.
 

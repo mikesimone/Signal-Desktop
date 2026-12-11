@@ -4,23 +4,21 @@
 // Your own chat backgrounds follow you between Backchannel apps (decision
 // F73). Setting one sends a hidden message to Note to Self, which Signal
 // syncs to every device of the account; Backchannel Android and Web apply
-// it there. Format (shared with Android, MARKERS.md):
+// it there. Format (Backchannel Android's, MARKERS.md):
 //
-//   "Chat background set (Backchannel)\n#<key>" + U+2063 U+2060, with the
-//   picture as its first image attachment; "Chat background removed
-//   (Backchannel)\n#<key>" + marker, no attachment, removes it.
+//   "Chat background (Backchannel)\nbc-bg:<key>" + U+2063 U+2060, with the
+//   picture as its image attachment; no attachment removes it.
 //
-// <key> is conversations.getSyncKeys' key for the chat, the same on every
-// device. The newest marker per key wins. The picture is copied into the
+// <key> is conversations.getSyncKeys' key for the chat ("aci:<uuid>" or
+// "group:<base64 id>"), the same on every device. The newest marker per
+// key wins. Android deletes these messages; Web only hides them. The picture is copied into the
 // helper's own chat-backgrounds folder (F72), so the message can go.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 
 export const CHAT_BACKGROUND_MARKER = '⁣⁠';
-export const CHAT_BACKGROUND_SET_TEXT = 'Chat background set (Backchannel)';
-export const CHAT_BACKGROUND_REMOVED_TEXT =
-  'Chat background removed (Backchannel)';
+export const CHAT_BACKGROUND_TEXT = 'Chat background (Backchannel)';
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const CHUNK = 512 * 1024;
 const KEYS_MAX_AGE_MS = 60_000;
@@ -29,12 +27,12 @@ export function isChatBackgroundMessage(message) {
   return Boolean(message?.body?.endsWith(CHAT_BACKGROUND_MARKER));
 }
 
-export function chatBackgroundBody(key, set) {
-  return `${set ? CHAT_BACKGROUND_SET_TEXT : CHAT_BACKGROUND_REMOVED_TEXT}\n#${key}${CHAT_BACKGROUND_MARKER}`;
+export function chatBackgroundBody(key) {
+  return `${CHAT_BACKGROUND_TEXT}\nbc-bg:${key}${CHAT_BACKGROUND_MARKER}`;
 }
 
 function keyOf(message) {
-  const match = /#([0-9a-f]{32})⁣⁠$/.exec(message.body ?? '');
+  const match = /\nbc-bg:((?:aci|group):\S+)⁣⁠$/.exec(message.body ?? '');
   return match ? match[1] : null;
 }
 
@@ -66,7 +64,7 @@ export class ChatBackgroundSync {
       try {
         const data = JSON.parse(readFileSync(file, 'utf8'));
         for (const [key, sentAt] of Object.entries(data ?? {})) {
-          if (/^[0-9a-f]{32}$/.test(key) && Number.isFinite(sentAt)) {
+          if (Number.isFinite(sentAt)) {
             this.#applied.set(key, sentAt);
           }
         }
@@ -206,7 +204,7 @@ export class ChatBackgroundSync {
     }
     const { message } = await this.#bridge.call('messages.sendText', {
       conversationId: noteToSelf,
-      body: chatBackgroundBody(key, Boolean(bytes)),
+      body: chatBackgroundBody(key),
       ...(attachmentUploadIds.length ? { attachmentUploadIds } : {}),
     });
     // Our own copy comes back as a new message; it changes nothing.

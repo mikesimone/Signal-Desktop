@@ -1530,9 +1530,10 @@ export type ConversationsGetDetailsResultType = Readonly<{
 
 // Fork addition (decision F73): the same key for a chat on every device of
 // the account, so Backchannel apps can sync per-chat settings through Note
-// to Self. First 32 hex chars of SHA-256 over "aci:<ACI>" (1:1 chats) or
-// "group:<hex of the group id bytes>" (groups); one-way, so no service or
-// group id reaches clients. Chats without an ACI have none.
+// to Self (format set by Backchannel Android, MARKERS.md): "aci:<ACI,
+// lowercase>" for 1:1 chats, "group:<group id, standard base64>" for
+// groups. A deliberate exception to the no-internal-ids rule above, behind
+// contacts.read. Chats without an ACI have none.
 export const conversationsGetSyncKeysParamsSchema = z.object({}).strict();
 export type ConversationsGetSyncKeysParamsType = z.infer<
   typeof conversationsGetSyncKeysParamsSchema

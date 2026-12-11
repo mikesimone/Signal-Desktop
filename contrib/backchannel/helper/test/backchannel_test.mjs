@@ -2530,7 +2530,7 @@ describe('group backgrounds (F71)', () => {
 });
 
 describe('chat background sync (F73)', () => {
-  const key = 'a'.repeat(32);
+  const key = 'aci:3fa85f64-5717-4562-b3fc-2c963f66afa6';
   const nts = { id: 'nts', type: 'direct', noteToSelf: true };
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
   function setup() {
@@ -2574,7 +2574,7 @@ describe('chat background sync (F73)', () => {
     conversationId: 'nts',
     direction: 'outgoing',
     sentAt,
-    body: chatBackgroundBody(key, set),
+    body: chatBackgroundBody(key),
     attachments: set ? [{ contentType: 'image/jpeg' }] : [],
     ...extra,
   });
@@ -2605,7 +2605,7 @@ describe('chat background sync (F73)', () => {
       const send = calls.find(c => c.method === 'messages.sendText');
       assert.deepEqual(send.params, {
         conversationId: 'nts',
-        body: `Chat background set (Backchannel)\n#${key}\u2063\u2060`,
+        body: `Chat background (Backchannel)\nbc-bg:${key}\u2063\u2060`,
         attachmentUploadIds: ['up1'],
       });
       await sync.handle(marker(500, true), nts);
