@@ -19,7 +19,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
-import { MAX_CUSTOM_PHOTO_BYTES } from './customPhotos.mjs';
+import {
+  MAX_CHAT_BACKGROUND_BYTES,
+  MAX_CUSTOM_PHOTO_BYTES,
+} from './customPhotos.mjs';
 
 const MAX_BODY_BYTES = 128 * 1024;
 // Signal's limit for a new profile photo (profile.setAvatar).
@@ -162,6 +165,7 @@ export function checkRequest(req, { origins, token }) {
       path.endsWith('/api/scheduleFile') ||
       path.endsWith('/api/profilePhoto') ||
       path.endsWith('/api/customPhoto') ||
+      path.endsWith('/api/chatBackground') ||
       path.endsWith('/api/groups') ||
       path.endsWith('/api/groupInfo');
     if (type !== (upload ? 'application/octet-stream' : 'application/json')) {
@@ -234,6 +238,7 @@ export function createWebServer({
   privateReplies = null,
   stars = null,
   customPhotos = null,
+  chatBackgrounds = null,
   immich = null,
   reminders = null,
   keywords = null,
@@ -1093,6 +1098,55 @@ export function createWebServer({
       }
       broadcast('customPhotos.changed', { versions: customPhotos.versions() });
       sendJson(res, 200, { versions: customPhotos.versions() });
+      return;
+    }
+    // Your own background for any chat (decision F72); only you see it.
+    if (req.method === 'GET' && route === 'api/chatBackgrounds') {
+      sendJson(res, 200, { versions: chatBackgrounds?.versions() ?? {} });
+      return;
+    }
+    if (req.method === 'GET' && route === 'api/chatBackground') {
+      const found = chatBackgrounds?.get(
+        url.searchParams.get('conversationId') ?? ''
+      );
+      if (!found) {
+        sendJson(res, 404, { error: { code: 'NOT_FOUND' } });
+        return;
+      }
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': found.contentType,
+        ...(url.searchParams.get('v') === found.version
+          ? { 'Cache-Control': 'private, max-age=604800, immutable' }
+          : {}),
+      });
+      res.end(found.bytes);
+      return;
+    }
+    if (req.method === 'POST' && route === 'api/chatBackground') {
+      // An empty body removes the background.
+      const conversationId = url.searchParams.get('conversationId') ?? '';
+      const bytes = await readBytes(req, MAX_CHAT_BACKGROUND_BYTES);
+      if (!bytes) {
+        sendJson(res, 413, { error: { code: 'INVALID_ARGUMENT' } });
+        return;
+      }
+      if (!chatBackgrounds || conversationId === '') {
+        sendJson(res, 400, { error: { code: 'INVALID_ARGUMENT' } });
+        return;
+      }
+      const ok =
+        bytes.length === 0
+          ? chatBackgrounds.remove(conversationId) || true
+          : chatBackgrounds.set(conversationId, 'image/jpeg', bytes);
+      if (!ok) {
+        sendJson(res, 400, { error: { code: 'INVALID_ARGUMENT' } });
+        return;
+      }
+      broadcast('chatBackgrounds.changed', {
+        versions: chatBackgrounds.versions(),
+      });
+      sendJson(res, 200, { versions: chatBackgrounds.versions() });
       return;
     }
     if (req.method === 'POST' && route === 'api/profilePhoto') {

@@ -4130,6 +4130,23 @@ function renderDetails(c, d) {
       rows.push(el('div', 'details-actions'));
     }
     rows.at(-1).append(options);
+    const ownBg = el('button', 'setting-button', 'Chat background…');
+    ownBg.type = 'button';
+    ownBg.title = 'Only you see it, on every Backchannel page';
+    ownBg.addEventListener('click', () => pickChatBackground(c.id));
+    rows.at(-1).append(ownBg);
+    if (chatBackgroundVersions[c.id]) {
+      const ownRemove = el(
+        'button',
+        'setting-button',
+        'Remove chat background'
+      );
+      ownRemove.type = 'button';
+      ownRemove.addEventListener('click', () =>
+        changeChatBackground(c.id, null)
+      );
+      rows.at(-1).append(ownRemove);
+    }
     if (d?.type === 'group' && d.areWeAdmin && canSend()) {
       const bgButton = el('button', 'setting-button', 'Group background…');
       bgButton.type = 'button';
@@ -5935,15 +5952,19 @@ async function loadGroupBackgrounds() {
   applyGroupBackground();
 }
 
+// Your own background for a chat (decision F72) beats the group's.
 function applyGroupBackground() {
   const box = $('messages');
+  const own = selectedId ? chatBackgroundVersions[selectedId] : null;
   const bg = selectedId ? groupBackgrounds[selectedId] : null;
-  if (!bg) {
+  if (!own && !bg) {
     box.classList.remove('with-background');
     box.style.removeProperty('--chat-background');
     return;
   }
-  const url = `api/attachment?${attachmentParams({ id: bg.messageId }, bg.attachmentIndex)}`;
+  const url = own
+    ? `api/chatBackground?${new URLSearchParams({ conversationId: selectedId, v: own })}`
+    : `api/attachment?${attachmentParams({ id: bg.messageId }, bg.attachmentIndex)}`;
   box.style.setProperty('--chat-background', `url("${url}")`);
   box.classList.add('with-background');
 }
@@ -5982,6 +6003,94 @@ function pickGroupBackground(conversationId) {
 }
 
 loadGroupBackgrounds();
+
+// --- your own chat backgrounds (decision F72) ------------------------------
+
+// Like Signal's per-chat wallpaper on phones: a picture you pick for one
+// chat, kept by the helper and shown only to you, on every page.
+
+let chatBackgroundVersions = {};
+
+async function loadChatBackgrounds() {
+  try {
+    const { versions } = await api('api/chatBackgrounds');
+    setChatBackgrounds(versions);
+  } catch {
+    // Group backgrounds still show.
+  }
+}
+
+function setChatBackgrounds(versions) {
+  chatBackgroundVersions =
+    versions && typeof versions === 'object' ? versions : {};
+  applyGroupBackground();
+  if (detailsFor) {
+    openDetails(detailsFor, { refresh: true });
+  }
+}
+
+// A picture no wider or taller than max, as JPEG.
+async function scaledPhoto(file, max = 2560) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      blob => (blob ? resolve(blob) : reject(new Error('not an image'))),
+      'image/jpeg',
+      0.85
+    )
+  );
+}
+
+// photo: a Blob, or null to remove.
+async function changeChatBackground(conversationId, photo) {
+  try {
+    const res = await fetch(
+      `api/chatBackground?${new URLSearchParams({ conversationId })}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: photo ?? new Blob([]),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error?.code ?? res.status);
+    }
+    setChatBackgrounds(data.versions);
+    toast(photo ? 'Chat background set.' : 'Chat background removed.');
+  } catch (error) {
+    toast(`Background not changed (${error.message}).`);
+  }
+}
+
+function pickChatBackground(conversationId) {
+  const input = el('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', async () => {
+    const [file] = input.files ?? [];
+    if (!file) {
+      return;
+    }
+    let photo;
+    try {
+      photo = await scaledPhoto(file);
+    } catch {
+      toast("That file isn't a picture.");
+      return;
+    }
+    await changeChatBackground(conversationId, photo);
+  });
+  input.click();
+}
+
+loadChatBackgrounds();
 
 // --- Immich picker (decision F48) ------------------------------------------
 
@@ -6430,6 +6539,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-10',
+    [
+      "Chat background for any chat: pick Chat background… in the chat's details. Only you see it, and it beats a group's own background.",
+    ],
+  ],
   [
     '2026-12-09',
     [
@@ -8569,6 +8684,7 @@ function connectEvents() {
   on('autoSave.changed', value => {
     autoSaveSettings = value;
   });
+  on('chatBackgrounds.changed', ({ versions }) => setChatBackgrounds(versions));
   on('groupBackgrounds.changed', all => {
     groupBackgrounds = all;
     applyGroupBackground();

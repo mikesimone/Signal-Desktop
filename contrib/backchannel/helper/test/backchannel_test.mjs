@@ -1836,6 +1836,40 @@ describe('backchannel helper', () => {
     assert.equal((await post(Buffer.alloc(3 * 1024 * 1024))).status, 413);
   });
 
+  it('keeps your own background for a chat (F72)', async () => {
+    const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
+    const post = body =>
+      http(port, {
+        method: 'POST',
+        path: `/${helper.token}/api/chatBackground?conversationId=${alice.id}`,
+        headers: { 'content-type': 'application/octet-stream' },
+        body,
+      });
+    const set = await post(photo);
+    assert.equal(set.status, 200);
+    const { versions } = JSON.parse(set.text);
+    assert.ok(versions[alice.id]);
+    const listed = await http(port, {
+      path: `/${helper.token}/api/chatBackgrounds`,
+    });
+    assert.deepEqual(JSON.parse(listed.text).versions, versions);
+    const served = await http(port, {
+      path: `/${helper.token}/api/chatBackground?conversationId=${alice.id}&v=${versions[alice.id]}`,
+    });
+    assert.equal(served.status, 200);
+    assert.equal(served.headers['content-type'], 'image/jpeg');
+    assert.match(served.headers['cache-control'] ?? '', /immutable/);
+    // Big pictures fit, unlike contact photos.
+    assert.equal((await post(Buffer.alloc(3 * 1024 * 1024, 1))).status, 200);
+    assert.equal((await post(Buffer.alloc(9 * 1024 * 1024))).status, 413);
+    const removed = await post(Buffer.alloc(0));
+    assert.deepEqual(JSON.parse(removed.text).versions, {});
+    const gone = await http(port, {
+      path: `/${helper.token}/api/chatBackground?conversationId=${alice.id}`,
+    });
+    assert.equal(gone.status, 404);
+  });
+
   it('sends a contact card with the phone number, nothing private', async () => {
     const sent = await http(port, {
       method: 'POST',

@@ -45,7 +45,7 @@ import { ContactPhotoRefresh } from './contactPhotos.mjs';
 import { largeEmojiFontLoader } from './fonts.mjs';
 import { PrivateReplies } from './privateReplies.mjs';
 import { Stars } from './stars.mjs';
-import { CustomPhotos } from './customPhotos.mjs';
+import { CustomPhotos, MAX_CHAT_BACKGROUND_BYTES } from './customPhotos.mjs';
 import { Immich } from './immich.mjs';
 import { KeywordAlerts } from './keywords.mjs';
 import { ViewPrefs } from './viewPrefs.mjs';
@@ -324,6 +324,10 @@ web = createWebServer({
   groupBackgrounds,
   customPhotos: new CustomPhotos(
     configDir ? join(configDir, 'custom-photos') : null
+  ),
+  chatBackgrounds: new CustomPhotos(
+    configDir ? join(configDir, 'chat-backgrounds') : null,
+    { maxBytes: MAX_CHAT_BACKGROUND_BYTES }
   ),
   scheduled,
   contactPhotos,

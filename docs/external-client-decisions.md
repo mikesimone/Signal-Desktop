@@ -1546,3 +1546,17 @@ WHY: Mike's request of 2026-12-08.
   Other Signal apps see an ordinary photo message.
 
 WHY: Mike's request of 2026-12-09 (Android first; Web for parity).
+
+## F72. Your own chat background (Backchannel only)
+
+- "Chat background…" in any chat's details picks a picture for that chat;
+  "Remove chat background" clears it. Only you see it, on every page,
+  like Signal's per-chat wallpaper on phones (Signal Desktop has none).
+- The page scales the picture to at most 2560 px and sends it as JPEG to
+  POST api/chatBackground. The helper keeps it like your own contact
+  photos (F44): config folder chat-backgrounds/, files and index mode 600,
+  up to 8 MB; GET api/chatBackgrounds lists versions and
+  chatBackgrounds.changed tells other pages. Nothing goes through Signal.
+- Your own background beats a group's admin-set one (F71) while it's set.
+
+WHY: Mike's request of 2026-12-10 (no way to set a background for one chat).

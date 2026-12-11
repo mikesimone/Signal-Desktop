@@ -19,14 +19,18 @@ import {
 import { join } from 'node:path';
 
 export const MAX_CUSTOM_PHOTO_BYTES = 2 * 1024 * 1024;
+// Chat backgrounds (decision F72) are kept the same way, but are larger.
+export const MAX_CHAT_BACKGROUND_BYTES = 8 * 1024 * 1024;
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export class CustomPhotos {
   #dir;
   #index = {};
+  #maxBytes;
 
-  constructor(dir) {
+  constructor(dir, { maxBytes = MAX_CUSTOM_PHOTO_BYTES } = {}) {
     this.#dir = dir;
+    this.#maxBytes = maxBytes;
     const file = dir && join(dir, 'index.json');
     if (file && existsSync(file)) {
       try {
@@ -71,7 +75,7 @@ export class CustomPhotos {
       conversationId.length > 128 ||
       !TYPES.has(contentType) ||
       bytes.length === 0 ||
-      bytes.length > MAX_CUSTOM_PHOTO_BYTES
+      bytes.length > this.#maxBytes
     ) {
       return false;
     }
