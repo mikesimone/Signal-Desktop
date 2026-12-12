@@ -10,6 +10,10 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PAGE_SIZE = 60;
+// Recent checks each timeline photo's albums: at most this many per page
+// load, a few at a time.
+const MAX_RECENT_CHECKS = 1000;
+const CHECK_BATCH = 8;
 // Types a browser and Signal show as they are; others (HEIC, RAW) go as
 // Immich's JPEG preview, as on Android.
 const SENDABLE_IMAGES = new Set([
@@ -184,26 +188,88 @@ export class Immich {
         await this.#json(this.#config, 'POST', '/api/search/metadata', body)
       );
     }
-    body.isNotInAlbum = true;
     try {
-      return this.#assets(
-        await this.#json(this.#config, 'POST', '/api/search/metadata', {
-          ...body,
-          visibility: 'timeline',
-        })
-      );
+      return await this.#timelineNotInAlbum(page);
     } catch (error) {
-      // Immich before 1.133 has isArchived instead of visibility.
-      if (error.status !== 400) {
+      // An Immich without the timeline API: metadata search, which at least
+      // leaves out album photos (and archived ones where it honors that).
+      if (error.status !== 400 && error.status !== 404) {
         throw error;
       }
       return this.#assets(
         await this.#json(this.#config, 'POST', '/api/search/metadata', {
           ...body,
+          isNotInAlbum: true,
           isArchived: false,
         })
       );
     }
+  }
+
+  // The timeline API is what Immich's own Photos page uses, and it honors
+  // visibility; metadata search ignores visibility=timeline (Immich 3.4), so
+  // archived photos came through. Immich's isNotInAlbum only counts albums
+  // the key's user owns, and Mike's photos are filed into albums another
+  // user owns (the meme sorting routine), so each photo's albums are
+  // checked here: in ANY album you can see means it stays off Recent.
+  async #timelineNotInAlbum(page) {
+    const query = 'visibility=timeline&order=desc';
+    const buckets = await this.#json(
+      this.#config,
+      'GET',
+      `/api/timeline/buckets?${query}`
+    );
+    const first = (page - 1) * PAGE_SIZE;
+    // One more than the page, to know whether there is a next one.
+    const wanted = first + PAGE_SIZE + 1;
+    const kept = [];
+    let checked = 0;
+    for (const bucket of buckets) {
+      if (kept.length >= wanted || checked >= MAX_RECENT_CHECKS) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop
+      const column = await this.#json(
+        this.#config,
+        'GET',
+        `/api/timeline/bucket?timeBucket=${encodeURIComponent(bucket.timeBucket)}&${query}`
+      );
+      const ids = (column.id ?? []).map(String);
+      for (let i = 0; i < ids.length; i += CHECK_BATCH) {
+        if (kept.length >= wanted || checked >= MAX_RECENT_CHECKS) {
+          break;
+        }
+        const batch = ids.slice(i, i + CHECK_BATCH);
+        checked += batch.length;
+        // oxlint-disable-next-line no-await-in-loop
+        const results = await Promise.all(batch.map(id => this.#unfiled(id)));
+        kept.push(...results.filter(Boolean));
+      }
+    }
+    return {
+      items: kept.slice(first, first + PAGE_SIZE),
+      nextPage: kept.length > first + PAGE_SIZE ? page + 1 : null,
+    };
+  }
+
+  // The picker's item for a photo in no album, or null. Buckets carry no
+  // name or type, so the asset is read too.
+  async #unfiled(id) {
+    const albums = await this.#json(
+      this.#config,
+      'GET',
+      `/api/albums?assetId=${encodeURIComponent(id)}`
+    );
+    if (Array.isArray(albums) && albums.length > 0) {
+      return null;
+    }
+    const a = await this.#json(this.#config, 'GET', `/api/assets/${id}`);
+    return {
+      id: String(a.id),
+      type: a.type === 'VIDEO' ? 'video' : 'image',
+      fileName: String(a.originalFileName ?? ''),
+      mimeType: String(a.originalMimeType ?? ''),
+    };
   }
 
   async search(query, page = 1) {

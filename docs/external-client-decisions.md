@@ -1593,3 +1593,14 @@ WHY: Mike's request of 2026-12-11 (both apps).
 
 WHY: Mike's request of 2026-12-11 ("shit gets too cluttered"); Android
 gets the same in its next submitted release.
+
+CORRECTION (same day, after it didn't work on Mike's Immich 3.4.2): the
+metadata search ignores visibility "timeline" (archived photos came back),
+and isNotInAlbum only counts albums the key's own user owns, while Mike's
+photos are filed into albums another user owns (the meme sorting
+routine). Recent now reads Immich's timeline API (visibility=timeline, as
+Immich's own Photos page) and drops any photo that `GET /api/albums?assetId`
+shows in an album, a few at a time, at most 1000 checked per page load;
+the metadata search stays only as the fallback for an Immich without the
+timeline API. Checked against Mike's library: 5 photos, none archived,
+none in any album.

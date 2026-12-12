@@ -1717,6 +1717,33 @@ describe('backchannel helper', () => {
         return;
       }
       res.setHeader('content-type', 'application/json');
+      // Recent reads the timeline (visibility=timeline), then drops photos
+      // in any album: filed1 is in one (Mike 2026-12-11).
+      if (req.url.startsWith('/api/timeline/buckets?')) {
+        res.end(JSON.stringify([{ timeBucket: '2026-12-01', count: 3 }]));
+        return;
+      }
+      if (req.url.startsWith('/api/timeline/bucket?')) {
+        res.end(JSON.stringify({ id: ['abc1', 'filed1', 'abc2'] }));
+        return;
+      }
+      if (req.url.startsWith('/api/albums?assetId=')) {
+        const filed = req.url.endsWith('=filed1');
+        res.end(JSON.stringify(filed ? [{ id: 'a9', albumName: 'Memes' }] : []));
+        return;
+      }
+      if (req.url === '/api/assets/abc1' || req.url === '/api/assets/abc2') {
+        const id = req.url.slice('/api/assets/'.length);
+        res.end(
+          JSON.stringify({
+            id,
+            type: 'IMAGE',
+            originalFileName: `${id}.heic`,
+            originalMimeType: 'image/heic',
+          })
+        );
+        return;
+      }
       if (req.url === '/api/albums') {
         res.end(
           JSON.stringify([
@@ -1791,12 +1818,20 @@ describe('backchannel helper', () => {
         path: `/${helper.token}/api/immich/recent?page=1`,
       });
       const { items, nextPage } = JSON.parse(recent.text);
-      assert.equal(items[0].id, 'abc1');
-      assert.equal(nextPage, 2);
-      // Recent: timeline photos in no album only (Mike 2026-12-11).
-      const asked = seen.findLast(r => r.url === '/api/search/metadata').body;
-      assert.equal(asked.isNotInAlbum, true);
-      assert.equal(asked.visibility, 'timeline');
+      // Recent: timeline photos in no album only, in order (Mike 2026-12-11).
+      assert.deepEqual(
+        items.map(i => i.id),
+        ['abc1', 'abc2']
+      );
+      assert.equal(items[0].fileName, 'abc1.heic');
+      assert.equal(nextPage, null);
+      assert.ok(
+        seen.some(
+          r =>
+            r.url.startsWith('/api/timeline/buckets?') &&
+            r.url.includes('visibility=timeline')
+        )
+      );
       await http(port, {
         path: `/${helper.token}/api/immich/recent?page=1&albumId=a1`,
       });
