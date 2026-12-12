@@ -208,10 +208,9 @@ export class Immich {
 
   // The timeline API is what Immich's own Photos page uses, and it honors
   // visibility; metadata search ignores visibility=timeline (Immich 3.4), so
-  // archived photos came through. Immich's isNotInAlbum only counts albums
-  // the key's user owns, and Mike's photos are filed into albums another
-  // user owns (the meme sorting routine), so each photo's albums are
-  // checked here: in ANY album you can see means it stays off Recent.
+  // archived photos came through. The timeline API in turn ignores
+  // isNotInAlbum, so each photo's albums are checked here: in ANY album you
+  // can see means it stays off Recent.
   async #timelineNotInAlbum(page) {
     const query = 'visibility=timeline&order=desc';
     const buckets = await this.#json(
