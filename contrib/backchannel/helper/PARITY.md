@@ -9,7 +9,7 @@ Status: **done**, **partial**, **missing**, or **different** (on purpose).
 A weekly check compares new Signal releases against this list and adds
 what they bring.
 
-Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.40: Alt+arrow switches chats even with a message focused, @mentions in the GIF send box, all attachments shown when the first is a GIF, the quoted message highlighted when a group private reply opens it, Leave group hidden once you've left (the page already does this), and linking a new device by QR video (phone-only, stays in Signal). New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
+Last reviewed: 2026-12-14, against Signal 8.41.0-alpha.1 in fork main. New in 8.41: admins can remove a member and delete the group's messages on their device ("super remove"), and end a group and delete it for everyone; both are behind Signal's remote flags (desktop.groupSuperRemove.send, desktop.groupTerminate.send), so Signal Desktop doesn't offer them yet. The rest of 8.41 is bug fixes, "You're no longer a member" banners (the page already says so) and a Sticker Manager "Hidden sticker packs" list (behind the 8.40 flag). Earlier: New in 8.40: Alt+arrow switches chats even with a message focused, @mentions in the GIF send box, all attachments shown when the first is a GIF, the quoted message highlighted when a group private reply opens it, Leave group hidden once you've left (the page already does this), and linking a new device by QR video (phone-only, stays in Signal). New since 8.38: private replies to group messages (the quote carries the group; F64), Sticker Manager hide for received packs (behind Signal's remote flag), 8.37 release notes are bug fixes only.
 
 ## Chat list
 
@@ -60,6 +60,8 @@ Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.
 | Chat header: details, members, safety number             | partial   | F16: details and members; safety number missing      |
 | Contact card from a group member's photo or name         | done      | F23: About and Message                               |
 | Reply privately to a group message                       | done      | F23 (before Signal had it), F64: the quote names the group, from any device |
+| 8.41: remove a member and delete their copy (super remove) | waiting | behind Signal's remote flag; build when Signal turns it on |
+| 8.41: end a group and delete it for everyone             | waiting | behind Signal's remote flag; build when Signal turns it on |
 | Per-chat settings: timer, mute, block, colors, nickname  | partial   | F15, F46: timer, mute, block, nickname; colors missing |
 | Media, files, audio and links gallery                    | done      | F31: viewer steps within one message                 |
 | Search inside a chat                                     | done      | F17                                                  |
@@ -89,7 +91,7 @@ Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.
 | Safety number changed                              | different | F40: accepted by itself, never stops a send  |
 | Send view-once media                               | missing   |                                              |
 | Sent media quality per message                     | missing   | the setting applies                          |
-| 8.40: @mentions in the GIF caption                | missing   |                                                        |
+| 8.40: @mentions in the GIF caption                | done      | a GIF goes into the composer, whose caption takes @mentions |
 
 ## Settings
 
@@ -115,7 +117,7 @@ Last reviewed: 2026-12-07, against Signal 8.40.0-alpha.1 in fork main. New in 8.
 | ------------------------------------------------------ | ------- | ------------------------- |
 | Notifications with Signal's content and sound settings | done    | F11                       |
 | Keyboard shortcuts (Signal's list)                     | partial | formatting, Escape, Enter |
-| 8.40: Alt+Up/Down switches chats                       | missing |                           |
+| 8.40: Alt+Up/Down switches chats                       | done    | Shift: next unread        |
 | Reconnects by itself                                   | done    |                           |
 | Release notes / what's new                             | done    | F45                       |
 

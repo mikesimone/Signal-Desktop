@@ -1604,3 +1604,12 @@ shows in an album, a few at a time, at most 1000 checked per page load;
 the metadata search stays only as the fallback for an Immich without the
 timeline API. Checked against Mike's library: 5 photos, none archived,
 none in any album.
+
+## F75. Parity (8.40): Alt+Up/Down switches chats
+
+- Alt+Up / Alt+Down open the chat above or below in the list (the same
+  order and filters as the list), from anywhere on the page, as Signal
+  Desktop 8.40 does even with a message focused. With Shift they skip to
+  the next unread chat. Not while the photo viewer is open. Page only.
+
+WHY: weekly parity check of 2026-12-14 (8.40 gap).

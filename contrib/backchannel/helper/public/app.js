@@ -6593,6 +6593,12 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-14',
+    [
+      'Alt+Up and Alt+Down open the chat above or below in the list, as in Signal Desktop; add Shift to jump to the next unread chat.',
+    ],
+  ],
+  [
     '2026-12-11',
     [
       'Chat backgrounds can come from Immich, and follow you between Backchannel on your phone and here.',
@@ -13166,6 +13172,37 @@ $('lightbox').addEventListener('click', e => {
     e.target.classList.contains('lightbox-main')
   ) {
     closeLightbox();
+  }
+});
+// As Signal Desktop (8.40): Alt+Up/Down opens the chat above or below in
+// the list, from anywhere on the page; with Shift, the next unread one.
+document.addEventListener('keydown', e => {
+  if (
+    !e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    lightbox ||
+    (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')
+  ) {
+    return;
+  }
+  const list = sortedConversations();
+  if (list.length === 0) {
+    return;
+  }
+  e.preventDefault();
+  const step = e.key === 'ArrowUp' ? -1 : 1;
+  const at = list.findIndex(c => c.id === selectedId);
+  for (
+    let i = at === -1 ? (step > 0 ? 0 : list.length - 1) : at + step;
+    i >= 0 && i < list.length;
+    i += step
+  ) {
+    const c = list[i];
+    if (!e.shiftKey || c.unreadCount > 0 || c.markedUnread) {
+      selectConversation(c.id);
+      return;
+    }
   }
 });
 $('reply-cancel').addEventListener('click', cancelReply);
