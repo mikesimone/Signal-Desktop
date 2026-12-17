@@ -22,6 +22,7 @@ import {
   type UnreadReminderSummary,
 } from '../util/unreadReminders.std.ts';
 import { areMessageNotificationsHandledExternally } from '../externalClient/hooks.std.ts';
+import { NavTab, SettingsPage } from '../types/Nav.std.ts';
 
 const { debounce } = lodash;
 
@@ -85,9 +86,16 @@ export type ProcessedNotificationData = Readonly<
         };
       }
     | {
+        type: NotificationType.LinkedDevice;
+        deviceId: number;
+        createdAt: number;
+      }
+    | {
         type: Exclude<
           NotificationType,
-          NotificationType.Message | NotificationType.Reaction
+          | NotificationType.LinkedDevice
+          | NotificationType.Message
+          | NotificationType.Reaction
         >;
       }
   )
@@ -105,11 +113,6 @@ type RemoveByOptions = Readonly<
   )
 >;
 
-export type NotificationClickData = Readonly<{
-  conversationId: string;
-  messageId: string | undefined;
-  storyId: string | undefined;
-}>;
 export type WindowsNotificationData = {
   avatarPath?: string;
   body: string;
@@ -139,6 +142,7 @@ export type Unsubscribe = () => void;
 
 function getSoundTypeFor(type: NotificationType): SoundType {
   switch (type) {
+    case NotificationType.LinkedDevice:
     case NotificationType.Message:
     case NotificationType.Reaction:
     case NotificationType.UnreadReminder:
@@ -176,7 +180,7 @@ export class NotificationService {
 
   #shouldClearLastShown = false;
 
-  #tokenData: { token: string; data: NotificationClickData } | undefined;
+  #tokenData: { token: string; data: ProcessedNotificationData } | undefined;
 
   // Testing indicated that trying to create/destroy notifications too quickly
   //   resulted in notifications that stuck around forever, requiring the user
@@ -238,9 +242,6 @@ export class NotificationService {
     const { conversationId, iconUrl, iconTempPath, body, silent, title, type } =
       data;
 
-    const messageId = 'messageId' in data ? data.messageId : undefined;
-    const storyId = 'storyId' in data ? (data.storyId ?? undefined) : undefined;
-
     log.info(
       'NotificationService: showing a notification',
       type,
@@ -250,11 +251,7 @@ export class NotificationService {
     this.#closeLastShown();
 
     if (OS.isWindows()) {
-      const token = this._createToken({
-        conversationId,
-        messageId,
-        storyId,
-      });
+      const token = this._createToken(data);
 
       // Note: showing a windows notification clears all previous notifications first
       drop(
@@ -269,6 +266,7 @@ export class NotificationService {
 
       this.#lastShown = { notification: null, data };
     } else {
+      const messageId = 'messageId' in data ? data.messageId : undefined;
       const notification = new window.Notification(title, {
         body: OS.isLinux() ? filterNotificationBody(body) : body,
         icon: iconUrl ?? undefined,
@@ -277,23 +275,31 @@ export class NotificationService {
       });
 
       notification.onclick = () => {
-        // Note: this maps to the xmlTemplate() function in app/WindowsNotifications.ts
+        // Note: this maps to the URLs generated in renderWindowsToast()
         if (
           type === NotificationType.Message ||
           type === NotificationType.Reaction ||
           type === NotificationType.UnreadReminder
         ) {
           window.IPC.showWindow();
-          window.Events.showConversationViaNotification({
-            conversationId,
-            messageId,
-            storyId: storyId ?? undefined,
-          });
+          window.Events.showConversationViaNotification(data);
         } else if (type === NotificationType.IncomingGroupCall) {
           window.IPC.showWindow();
           window.reduxActions?.calling?.startCallingLobby({
             conversationId,
             isVideoCall: true,
+          });
+        } else if (type === NotificationType.LinkedDevice) {
+          window.IPC.showWindow();
+          window.reduxActions?.nav.changeLocation({
+            tab: NavTab.Settings,
+            details: {
+              page: SettingsPage.LinkedDevices,
+              showDevice: {
+                deviceId: data.deviceId,
+                createdAt: data.createdAt,
+              },
+            },
           });
         } else if (type === NotificationType.IsPresenting) {
           window.reduxActions?.calling?.cancelPresenting();
@@ -561,7 +567,7 @@ export class NotificationService {
   }
 
   /** @internal */
-  public _createToken(data: NotificationClickData): string {
+  public _createToken(data: ProcessedNotificationData): string {
     const token = getGuid();
 
     this.#tokenData = {
@@ -572,7 +578,7 @@ export class NotificationService {
     return token;
   }
 
-  public resolveToken(token: string): NotificationClickData | undefined {
+  public resolveToken(token: string): ProcessedNotificationData | undefined {
     if (!this.#tokenData) {
       log.warn(`NotificationService: no data when looking up ${token}`);
       return undefined;

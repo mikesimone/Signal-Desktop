@@ -1751,7 +1751,11 @@ function hangUpActiveCall(reason: string): AsyncStateThunk<HangUpActionType> {
 
     const { conversationId } = activeCall;
 
-    calling.hangup({ conversationId, reason });
+    if (activeCall.callMode === CallMode.Direct && !activeCall.callState) {
+      calling.stopCallingLobby(conversationId);
+    } else {
+      calling.hangup({ conversationId, reason });
+    }
 
     dispatch({
       type: HANG_UP,
@@ -1823,12 +1827,18 @@ function receiveIncomingDirectCall(
 ): SyncStateThunk<IncomingDirectCallActionType> {
   return (dispatch, getState) => {
     const callState = getState().calling;
+    const activeCall = getActiveCall(callState);
 
     if (
       callState.activeCallState &&
       callState.activeCallState.conversationId === payload.conversationId
     ) {
       calling.stopCallingLobby();
+    } else if (
+      isGroupOrAdhocCallState(activeCall) &&
+      activeCall.joinState !== GroupCallJoinState.Joined
+    ) {
+      calling.stopCallingLobby(activeCall.conversationId);
     }
 
     dispatch({

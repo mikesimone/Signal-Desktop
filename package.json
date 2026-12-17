@@ -6,7 +6,7 @@
   "description": "Private messaging from your desktop",
   "desktopName": "signal.desktop",
   "repository": "https://github.com/signalapp/Signal-Desktop.git",
-  "version": "8.41.0-alpha.1",
+  "version": "8.42.0-alpha.1",
   "license": "AGPL-3.0-only",
   "author": {
     "name": "Signal Messenger, LLC",
@@ -133,12 +133,12 @@
     "@signalapp/clonefile": "workspace:*",
     "@signalapp/libsignal-client": "0.109.3",
     "@signalapp/mute-state-change": "workspace:*",
-    "@signalapp/ringrtc": "2.77.0",
-    "@signalapp/sqlcipher": "4.1.0",
+    "@signalapp/ringrtc": "2.78.1",
+    "@signalapp/sqlcipher": "4.2.0",
     "@signalapp/types": "workspace:*",
     "@signalapp/windows-local-pipe": "workspace:*",
     "@signalapp/windows-ucv": "workspace:*",
-    "google-libphonenumber": "3.2.44"
+    "google-libphonenumber": "3.2.49"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",
@@ -199,7 +199,7 @@
     "@types/dom-mediacapture-transform": "0.1.11",
     "@types/fabric": "4.5.3",
     "@types/fs-extra": "11.0.4",
-    "@types/google-libphonenumber": "7.4.30",
+    "@types/google-libphonenumber": "7.4.31",
     "@types/humanize-duration": "3.27.4",
     "@types/is-glob": "4.0.4",
     "@types/js-yaml": "4.0.9",
@@ -252,7 +252,7 @@
     "dashdash": "2.0.0",
     "debug": "4.4.3",
     "direction": "2.0.1",
-    "electron": "45.7.0",
+    "electron": "45.8.0",
     "electron-builder": "26.11.1",
     "electron-mocha": "13.1.0",
     "emoji-regex-xs": "2.0.1",
@@ -331,7 +331,7 @@
     "rolldown": "1.0.1",
     "sass": "1.99.0",
     "sass-loader": "16.0.8",
-    "semver": "7.7.4",
+    "semver": "7.8.6",
     "sinon": "22.0.0",
     "socks-proxy-agent": "8.0.5",
     "split2": "4.2.0",
@@ -361,12 +361,12 @@
     "zod": "4.6.6"
   },
   "engines": {
-    "node": "24.23.0"
+    "node": "24.24.0"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "24.23.0"
+      "version": "24.24.0"
     },
     "packageManager": {
       "name": "pnpm",
@@ -661,6 +661,6 @@
     ]
   },
   "volta": {
-    "node": "24.23.0"
+    "node": "24.24.0"
   }
 }

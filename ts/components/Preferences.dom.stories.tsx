@@ -403,6 +403,7 @@ function renderPreferencesLinkedDevicesPage() {
       cancelLinking={action('cancelLinking')}
       contactSupport={async (...props) => action('contactSupport')(...props)}
       devices={[]}
+      deviceToShow={undefined}
       goToQRCodeScanning={action('goToQRCodeScanning')}
       i18n={i18n}
       moveToChoosingTransferMessages={action('moveToChoosingTransferMessages')}
@@ -598,6 +599,7 @@ export default {
     sentMediaQualitySetting: 'standard',
     shouldShowUpdateDialog: false,
     themeSetting: 'system',
+    hourCycleOverride: null,
     theme: ThemeType.light,
     universalExpireTimer: DurationInSeconds.HOUR,
     unreadCountBadgeType: 'unread-messages',
@@ -708,6 +710,7 @@ export default {
     onStartUpdate: action('onStartUpdate'),
     onTextFormattingChange: action('onTextFormattingChange'),
     onThemeChange: action('onThemeChange'),
+    onHourCycleOverrideChange: action('onHourCycleOverrideChange'),
     onToggleNavTabsCollapse: action('onToggleNavTabsCollapse'),
     onTypingIndicatorsChange: action('onTypingIndicatorsChange'),
     onExternalClientsChange: action('onExternalClientsChange'),

@@ -116,6 +116,15 @@ const EMOJI_EDGE_CASES: Array<EmojiEdgeCase> = [
     codeUnits: 7,
   },
   {
+    label: 'ZWJ sequence with a different skin tone on each person',
+    input: '🫱🏻‍🫲🏿',
+    debug: 'U+1FAF1 U+1F3FB U+200D U+1FAF2 U+1F3FF',
+    isEmoji: true,
+    isParent: false,
+    isSkinToneVariant: true,
+    codeUnits: 9,
+  },
+  {
     label: 'Keycap sequence with digit + VS16 + enclosing keycap',
     input: '1️⃣',
     debug: 'U+0031 U+FE0F U+20E3',
@@ -958,6 +967,55 @@ describe('Emoji', () => {
         return Emoji.getDefaultVariant(emoji);
       });
       expect(results).toStrictEqual(['1️⃣', '2️⃣', '3️⃣', '4️⃣']);
+    });
+
+    test('ranks alt prefix matches above fuzzy matches when the primary name also matches', () => {
+      const term = 'thisshouldnotmatchanydefaultemojishortname';
+      setupLocale([
+        // Fuzzy Match: Default Short Name, Prefix Match: Alt Short Name
+        { emoji: '1️⃣', rank: 2, tags: [`fuzzy-${term}`, term] },
+        // Fuzzy Match: Default Short Name
+        { emoji: '2️⃣', rank: 1, tags: [`fuzzy-${term}`] },
+      ]);
+      const results = EmojiSearch.search(term).map(emoji => {
+        return Emoji.getDefaultVariant(emoji);
+      });
+      expect(results).toStrictEqual(['1️⃣', '2️⃣']);
+    });
+
+    test('ranks alt prefix matches as typed above alts that only match without diacritics', () => {
+      setupLocale([
+        { emoji: '🍕', rank: 1, tags: ['Pizza', 'Stück'] },
+        // Alts include English "stuck_out_tongue"
+        { emoji: '😛', rank: 2, tags: ['Zunge raus'] },
+      ]);
+      function search(input: string): ReadonlyArray<string> {
+        return EmojiSearch.search(input).map(emoji => {
+          return Emoji.getDefaultVariant(emoji);
+        });
+      }
+      const stuckResults = search('stuck');
+      expect(stuckResults.indexOf('😛')).toBeLessThan(
+        stuckResults.indexOf('🍕')
+      );
+      const stückResults = search('stück');
+      expect(stückResults.indexOf('🍕')).toBeLessThan(
+        stückResults.indexOf('😛')
+      );
+    });
+
+    test('ranks primary prefix matches without diacritics above alt prefix matches', () => {
+      setupLocale([
+        { emoji: '🍺', rank: 2, tags: ['Bière'] },
+        { emoji: '😐', rank: 1, tags: ['Visage neutre', 'Bien'] },
+      ]);
+      const results: ReadonlyArray<string> = EmojiSearch.search('bie').map(
+        emoji => {
+          return Emoji.getDefaultVariant(emoji);
+        }
+      );
+      expect(results.indexOf('🍺')).toBeLessThan(results.indexOf('😐'));
+      expect(results.indexOf('😐')).not.toBe(-1);
     });
   });
 });

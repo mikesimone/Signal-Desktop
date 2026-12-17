@@ -67,6 +67,11 @@ import { ToastType } from '../types/Toast.std.ts';
 import type { ConversationType } from '../state/ducks/conversations.preload.ts';
 import type { ChatStyle } from '../types/ChatStyle.std.ts';
 import { DEFAULT_BUBBLE_COLOR } from '../types/ChatStyle.std.ts';
+import {
+  HourCyclePreference,
+  parseHourCycleOverride,
+} from '../types/I18N.std.ts';
+import type { HourCycleOverride } from '../types/I18N.std.ts';
 import type {
   LocalizerType,
   SentMediaQualityType,
@@ -198,6 +203,7 @@ export type PropsDataType = {
   zoomFactor: ZoomFactorType | undefined;
 
   // Localization
+  hourCycleOverride: HourCycleOverride | undefined;
   localeOverride: string | null | undefined;
   preferredSystemLocales: ReadonlyArray<string>;
   resolvedLocale: string;
@@ -381,6 +387,7 @@ type PropsFunctionType = {
   onSpellCheckChange: CheckboxChangeHandlerType;
   onTextFormattingChange: CheckboxChangeHandlerType;
   onThemeChange: SelectChangeHandlerType<ThemeType>;
+  onHourCycleOverrideChange: (value: HourCycleOverride) => void;
   onToggleNavTabsCollapse: (navTabsCollapsed: boolean) => void;
   onTypingIndicatorsChange: CheckboxChangeHandlerType;
   onExternalClientsChange: CheckboxChangeHandlerType;
@@ -450,6 +457,8 @@ const DEFAULT_ZOOM_FACTORS = [
     value: 2,
   },
 ];
+
+const HOUR_CYCLE_SYSTEM_VALUE = 'system';
 
 export function Preferences({
   addCustomColor,
@@ -586,6 +595,7 @@ export function Preferences({
   onSpellCheckChange,
   onTextFormattingChange,
   onThemeChange,
+  onHourCycleOverrideChange,
   onToggleNavTabsCollapse,
   onTypingIndicatorsChange,
   onExternalClientsChange,
@@ -635,6 +645,7 @@ export function Preferences({
   startLocalBackupExport,
   startPlaintextExport,
   localeOverride,
+  hourCycleOverride,
   theme,
   themeSetting,
   universalExpireTimer,
@@ -847,11 +858,14 @@ export function Preferences({
       </AxoList.Group>
     );
     content = (
-      <PreferencesContent
-        contents={pageContents}
-        contentsRef={settingsPaneRef}
-        title={i18n('icu:Preferences__button--account')}
-      />
+      <AxoPanel.Root>
+        <AxoPanel.Header>
+          <AxoPanel.Label>
+            {i18n('icu:Preferences__button--account')}
+          </AxoPanel.Label>
+        </AxoPanel.Header>
+        <AxoPanel.Content>{pageContents}</AxoPanel.Content>
+      </AxoPanel.Root>
     );
   } else if (settingsLocation.page === SettingsPage.AccountKeys) {
     const backButton = (
@@ -1184,6 +1198,30 @@ export function Preferences({
               onClose={handleCloseLanguageDialog}
             />
           )}
+          <AxoSelectItem.Root
+            symbol="recent"
+            label={i18n('icu:Preferences__TimeFormat__Label')}
+            disabled={hourCycleOverride === undefined}
+            value={hourCycleOverride ?? HOUR_CYCLE_SYSTEM_VALUE}
+            placeholder=""
+            onValueChange={value => {
+              onHourCycleOverrideChange(parseHourCycleOverride(value));
+            }}
+            options={[
+              {
+                label: i18n('icu:Preferences__TimeFormat__System'),
+                value: HOUR_CYCLE_SYSTEM_VALUE,
+              },
+              {
+                label: i18n('icu:Preferences__TimeFormat__12Hour'),
+                value: HourCyclePreference.Prefer12,
+              },
+              {
+                label: i18n('icu:Preferences__TimeFormat__24Hour'),
+                value: HourCyclePreference.Prefer24,
+              },
+            ]}
+          />
           <AxoSelectItem.Root
             symbol="contrast"
             label={i18n('icu:Preferences--theme')}

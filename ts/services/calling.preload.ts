@@ -76,6 +76,7 @@ import type {
 import type { ConversationType } from '../state/ducks/conversations.preload.ts';
 import { getConversationCallMode } from '../util/getConversationCallMode.std.ts';
 import { isMe } from '../util/whatTypeOfConversation.dom.ts';
+import { isFeaturedEnabledNoRedux } from '../util/isFeatureEnabled.dom.ts';
 import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
 import type {
   AvailableIODevicesType,
@@ -170,6 +171,8 @@ import { isNormalNumber } from '../util/isNormalNumber.std.ts';
 import type { AciString, ServiceIdString } from '../types/ServiceId.std.ts';
 import { isServiceIdString, isPniString } from '../types/ServiceId.std.ts';
 import { NotificationType } from '../types/notifications.std.ts';
+import { getActiveProfile } from '../state/selectors/notificationProfiles.dom.ts';
+import { shouldNotify as shouldNotifyDuringNotificationProfile } from '../types/NotificationProfile.std.ts';
 import { isSignalConnection } from '../util/getSignalConnections.dom.ts';
 import { toAdminKeyBytes } from '../util/callLinks.std.ts';
 import {
@@ -1368,6 +1371,24 @@ class CallingClass {
     this.#localPreviewContainer?.removeChild(this.#localPreview);
     this.#localPreviewContainer = options.container;
     this.#localPreviewContainer?.appendChild(this.#localPreview);
+
+    // Chromium pauses videos that are left detached
+    // autoplay also won't restart a live stream
+    if (
+      this.#localPreviewContainer != null &&
+      this.#localPreview.srcObject != null &&
+      this.#localPreview.paused
+    ) {
+      drop(this.#resumeLocalPreview(this.#localPreview));
+    }
+  }
+
+  async #resumeLocalPreview(localPreview: HTMLVideoElement): Promise<void> {
+    try {
+      await localPreview.play();
+    } catch (error) {
+      log.warn('resumeLocalPreview: play() failed', Errors.toLogFormat(error));
+    }
   }
 
   public async cleanupStaleRingingCalls(): Promise<void> {
@@ -2674,6 +2695,11 @@ class CallingClass {
         throw missingCaseError(call);
       }
     });
+
+    // stopCallingLobby should generally be called separately from `hangup()`, but calling
+    // it here as well for thoroughness, since 1:1 calls in a lobby do not have a `Call`
+    // yet
+    this.stopCallingLobby();
 
     log.info(`${logId}: Done.`);
   }
@@ -4237,6 +4263,7 @@ class CallingClass {
 
   #getRemoteAndOverrideConfigValues(): {
     dredDuration: number | undefined;
+    enableAdaptation: boolean;
     enableVp9Encode: boolean | undefined;
     enableVp9Decode: boolean | undefined;
     directMaxBitrate: number | undefined;
@@ -4271,6 +4298,13 @@ class CallingClass {
       }
 
       return undefined;
+    }
+
+    function enableAudioAdaptation(): boolean {
+      return isFeaturedEnabledNoRedux({
+        betaKey: 'desktop.calling.enableAudioAdaptation.beta',
+        prodKey: 'desktop.calling.enableAudioAdaptation.prod',
+      });
     }
 
     function isGroupSvcEnabled(): boolean {
@@ -4313,6 +4347,7 @@ class CallingClass {
 
     return {
       dredDuration: dredDuration(version),
+      enableAdaptation: enableAudioAdaptation(),
       enableVp9Encode: itemStorage.get('enableVp9Encode'),
       enableVp9Decode: itemStorage.get('enableVp9Decode'),
       directMaxBitrate: itemStorage.get('directMaxBitrate'),
@@ -4447,6 +4482,7 @@ class CallingClass {
       dataMode: DataMode.Normal,
       audioLevelsIntervalMillis: AUDIO_LEVEL_INTERVAL_MS,
       dredDuration: config.dredDuration,
+      enableAdaptation: config.enableAdaptation,
       enableVp9Encode: config.enableVp9Encode,
       enableVp9Decode: config.enableVp9Decode,
       statsIntervalSecs: config.callStatsIntervalSecs,
@@ -4665,6 +4701,20 @@ class CallingClass {
     conversation: Readonly<ConversationModel>,
     creatorConversation: undefined | Readonly<ConversationModel>
   ): Promise<void> {
+    const activeProfile = getActiveProfile(window.reduxStore.getState());
+    const shouldNotify = shouldNotifyDuringNotificationProfile({
+      activeProfile,
+      conversationId: conversation.id,
+      isCall: true,
+      isMentionOrReply: false,
+    });
+    if (!shouldNotify) {
+      log.info(
+        'Would notify for group call, but notification profile prevented it'
+      );
+      return;
+    }
+
     let notificationTitle: string;
     let notificationMessage: string;
     let url: string | undefined;

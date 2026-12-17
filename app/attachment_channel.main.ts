@@ -15,7 +15,7 @@ import { once } from 'node:events';
 import { createReadStream, createWriteStream, rmSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
-import { Readable, PassThrough, type Writable } from 'node:stream';
+import { Readable, PassThrough, type Writable, type Duplex } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import z from 'zod';
 import GrowingFile from 'growing-file';
@@ -78,6 +78,7 @@ import {
 } from './attachments.node.ts';
 import { isValidDigest, isValidPlaintextHash } from '../ts/types/Crypto.std.ts';
 import { isNotNil } from '../ts/util/isNotNil.std.ts';
+import { APNGThumbnailStream } from '../ts/util/APNGThumbnailStream.node.ts';
 
 const { isNumber } = lodash;
 
@@ -119,6 +120,7 @@ type RangeFinderContextType = Readonly<
       }
   ) & {
     path: string;
+    transform: Duplex;
   }
 >;
 
@@ -202,11 +204,16 @@ async function safeDecryptToSink(
 
       const controller = new AbortController();
 
-      await Promise.race([
-        // Same as above usage of the once() pattern
-        once(sink, 'non-error-event', { signal: controller.signal }),
-        decryptAttachmentV2ToSink(options, digester),
-      ]);
+      try {
+        await Promise.race([
+          // Same as above usage of the once() pattern
+          once(sink, 'non-error-event', { signal: controller.signal }),
+          decryptAttachmentV2ToSink(options, digester),
+        ]);
+      } catch (error) {
+        sink.destroy(error);
+        throw error;
+      }
 
       // Stop handling errors on sink
       controller.abort();
@@ -247,13 +254,33 @@ async function safeDecryptToSink(
 const storage = new DefaultStorage<RangeFinderContextType>(
   ctx => {
     if (ctx.type === 'plaintext') {
-      return createReadStream(ctx.path);
+      drop(
+        (async () => {
+          try {
+            await pipeline(createReadStream(ctx.path), ctx.transform);
+          } catch (error) {
+            // These errors happen when canceling fetch from `attachment://` urls,
+            // ignore them to avoid noise in the logs.
+            if (
+              error.name === 'AbortError' ||
+              error.code === 'ERR_STREAM_PREMATURE_CLOSE'
+            ) {
+              return;
+            }
+
+            log.error(
+              'handleAttachmentRequest: plaintext stream error',
+              Errors.toLogFormat(error)
+            );
+          }
+        })()
+      );
+      return ctx.transform;
     }
 
     if (ctx.type === 'ciphertext' || ctx.type === 'incremental') {
-      const plaintext = new PassThrough();
-      drop(safeDecryptToSink(ctx, plaintext));
-      return plaintext;
+      drop(safeDecryptToSink(ctx, ctx.transform));
+      return ctx.transform;
     }
 
     throw missingCaseError(ctx);
@@ -288,6 +315,8 @@ const dispositionSchema = z.enum([
   'plaintextMegaphones',
   'plaintextTemporary',
 ]);
+
+const transformSchema = z.enum(['none', 'apngThumbnail']);
 
 type DeleteOrphanedAttachmentsOptionsType = Readonly<{
   orphanedAttachments: Set<string>;
@@ -580,7 +609,7 @@ export function initialize({
 
   ipcMain.handle(ERASE_TEMP_KEY, () => {
     strictAssert(tempDir != null, 'not initialized');
-    rmSync(tempDir);
+    rmSync(tempDir, { recursive: true, force: true });
   });
   ipcMain.handle(ERASE_ATTACHMENTS_KEY, () => {
     strictAssert(attachmentsDir != null, 'not initialized');
@@ -697,6 +726,13 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
     disposition = parseLoose(dispositionSchema, dispositionParam);
   }
 
+  // Transform
+  let transformType: z.infer<typeof transformSchema> = 'none';
+  const transformParam = url.searchParams.get('transform');
+  if (transformParam != null) {
+    transformType = parseLoose(transformSchema, transformParam);
+  }
+
   strictAssert(attachmentsDir != null, 'not initialized');
   strictAssert(tempDir != null, 'not initialized');
   strictAssert(downloadsDir != null, 'not initialized');
@@ -771,7 +807,8 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
     return new Response('Access denied', { status: 401 });
   }
 
-  if (req.method === 'HEAD') {
+  // Easy case - just check for file existence
+  if (req.method === 'HEAD' && transformType === 'none') {
     const fileExists = await pathExists(path);
     return new Response(null, { status: fileExists ? 200 : 404 });
   }
@@ -803,6 +840,18 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
     }
   }
 
+  let transform: Duplex;
+  switch (transformType) {
+    case 'none':
+      transform = new PassThrough();
+      break;
+    case 'apngThumbnail':
+      transform = new APNGThumbnailStream();
+      break;
+    default:
+      throw missingCaseError(transformType);
+  }
+
   let context: RangeFinderContextType;
 
   // Plaintext attachments
@@ -810,6 +859,7 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
     context = {
       type: 'plaintext',
       path,
+      transform,
     };
   } else {
     // Encrypted attachments
@@ -831,6 +881,7 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
         keysBase64,
         path,
         size: maybeSize,
+        transform,
       };
     } else {
       // When trying to view in-progress downloads, we need more information
@@ -879,8 +930,31 @@ export async function handleAttachmentRequest(req: Request): Promise<Response> {
         keysBase64,
         path,
         size: maybeSize,
+        transform,
       };
     }
+  }
+
+  if (req.method === 'HEAD') {
+    strictAssert(transformType !== 'none', 'none should be handled above');
+    const fileExists = await pathExists(path);
+    if (!fileExists) {
+      return new Response(null, { status: 404 });
+    }
+
+    // Read the file fully to get the metadata
+    const plaintext = rangeFinder.get(0, context);
+    plaintext.resume();
+    await once(plaintext, 'end');
+
+    let headers: Record<string, string>;
+    if (transform instanceof APNGThumbnailStream) {
+      headers = { 'x-apng-duration': String(transform.duration) };
+    } else {
+      headers = {};
+    }
+
+    return new Response(null, { status: 200, headers });
   }
 
   try {

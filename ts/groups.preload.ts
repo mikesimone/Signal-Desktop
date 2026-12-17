@@ -146,6 +146,7 @@ import Actions = Proto.GroupChange.Actions;
 import AccessRequired = Proto.AccessControl.AccessRequired;
 import MemberRole = Proto.Member.Role;
 import { maybeNotify } from './messages/maybeNotify.preload.ts';
+import { deleteConversationMessagesJobQueue } from './jobs/deleteConversationMessagesJobQueue.preload.ts';
 
 const { compact, difference, flatten, fromPairs, isNumber, omit, values } =
   lodash;
@@ -2978,7 +2979,7 @@ export async function respondToGroupV2Migration({
     );
   }
 
-  const groupState = decryptGroupState(
+  const groupState = _decryptGroupState(
     firstGroupState,
     attributes.secretParams,
     logId
@@ -3419,12 +3420,11 @@ async function updateGroup(
       'super remove or terminate occurred but change message was missing'
     );
     const receivedAtToPreserveLastMessage = lastChangeMessage.received_at - 1;
-    drop(
-      conversation.destroyMessages({
-        source: 'super-remove',
-        receivedAt: receivedAtToPreserveLastMessage,
-      })
-    );
+    await deleteConversationMessagesJobQueue.add({
+      conversationId: conversation.id,
+      source: 'super-remove',
+      receivedAtUpperBound: receivedAtToPreserveLastMessage,
+    });
   }
 
   // Do these checks after group was updated - we want areWeInGroupWith to be accurate
@@ -4036,7 +4036,7 @@ async function updateGroupViaState({
   const { group: groupState, groupSendEndorsementsResponse } = groupResponse;
   strictAssert(groupState, 'updateGroupViaState: Group state must be present');
 
-  const decryptedGroupState = decryptGroupState(
+  const decryptedGroupState = _decryptGroupState(
     groupState,
     secretParams,
     logId
@@ -4595,7 +4595,7 @@ async function integrateGroupChange({
       };
     }
 
-    decryptedChangeActions = decryptGroupChange(
+    decryptedChangeActions = _decryptGroupChange(
       groupChangeActions,
       group.secretParams,
       logId
@@ -4700,7 +4700,7 @@ async function integrateGroupChange({
       }
     );
 
-    const decryptedGroupState = decryptGroupState(
+    const decryptedGroupState = _decryptGroupState(
       groupState,
       group.secretParams,
       logId
@@ -6626,7 +6626,7 @@ type DecryptedGroupChangeActions = {
   terminateGroup?: Record<string, never>;
 };
 
-function decryptGroupChange(
+export function _decryptGroupChange(
   actions: Readonly<Proto.GroupChange.Actions>,
   groupSecretParams: string,
   logId: string
@@ -7251,10 +7251,16 @@ function decryptGroupChange(
           );
           return null;
         }
-        const serviceId = decryptServiceId(
-          clientZkGroupCipher,
-          item.added.userId
-        );
+        let serviceId: ServiceIdString;
+        try {
+          serviceId = decryptServiceId(clientZkGroupCipher, item.added.userId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupChange/${logId}: Unable to decrypt addMembersBanned.added.userId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
         const timestamp = normalizeTimestamp(item.added.timestamp);
 
         return { serviceId, timestamp };
@@ -7272,7 +7278,15 @@ function decryptGroupChange(
           );
           return null;
         }
-        return decryptServiceId(clientZkGroupCipher, item.deletedUserId);
+        try {
+          return decryptServiceId(clientZkGroupCipher, item.deletedUserId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupChange/${logId}: Unable to decrypt deleteMembersBanned.deletedUserId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
       })
       .filter(isNotNil);
   }
@@ -7393,7 +7407,7 @@ type DecryptedGroupState = {
   terminated?: boolean;
 };
 
-function decryptGroupState(
+export function _decryptGroupState(
   groupState: Readonly<Proto.Group.Params>,
   groupSecretParams: string,
   logId: string
@@ -7553,7 +7567,16 @@ function decryptGroupState(
           );
           return null;
         }
-        const serviceId = decryptServiceId(clientZkGroupCipher, item.userId);
+        let serviceId: ServiceIdString;
+        try {
+          serviceId = decryptServiceId(clientZkGroupCipher, item.userId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupState/${logId}: Unable to decrypt membersBanned.userId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
         const timestamp = toNumber(item.timestamp) ?? 0;
 
         return { serviceId, timestamp };

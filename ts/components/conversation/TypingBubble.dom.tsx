@@ -259,6 +259,25 @@ const BUBBLE_ANIMATION_PROPS: Record<'visible' | 'hidden', object> = {
   },
 };
 
+function didOnlyTypingContactSendLastItem(
+  typingContactIdTimestamps: Record<string, number>,
+  lastItemAuthorId: string | undefined,
+  lastItemTimestamp: number | undefined
+): boolean {
+  if (lastItemAuthorId == null || lastItemTimestamp == null) {
+    return false;
+  }
+  const typingContactIds = Object.keys(typingContactIdTimestamps);
+  if (typingContactIds.length !== 1) {
+    return false;
+  }
+  const typingTimestamp = typingContactIdTimestamps[lastItemAuthorId];
+  if (typingTimestamp == null) {
+    return false;
+  }
+  return lastItemTimestamp > typingTimestamp;
+}
+
 export function TypingBubble({
   conversationId,
   conversationType,
@@ -286,6 +305,12 @@ export function TypingBubble({
     [typingContactIds]
   );
 
+  // we need a stable reference that onRest can read from its closure
+  const isSomeoneTypingRef = useRef(isSomeoneTyping);
+  useEffect(() => {
+    isSomeoneTypingRef.current = isSomeoneTyping;
+  }, [isSomeoneTyping]);
+
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- FIXME
   const [outerDivStyle, outerDivSpringApi] = useSpring(
     {
@@ -299,8 +324,8 @@ export function TypingBubble({
     {
       to: BUBBLE_ANIMATION_PROPS[isSomeoneTyping ? 'visible' : 'hidden'],
       config: SPRING_CONFIG,
-      onRest: () => {
-        if (!isSomeoneTyping) {
+      onRest: result => {
+        if (result.finished && !isSomeoneTypingRef.current) {
           setIsVisible(false);
         }
       },
@@ -331,33 +356,11 @@ export function TypingBubble({
     );
   }, [isSomeoneTyping, typingAnimationSpringApi, outerDivSpringApi]);
 
-  // When only one person is typing and they just sent a new message, then instantly
-  // hide the bubble without animation to seamlessly transition to their new message.
-  useEffect(() => {
-    if (
-      typingContactIds.length !== 1 ||
-      !lastItemAuthorId ||
-      !lastItemTimestamp
-    ) {
-      return;
-    }
-
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    const lastTypingContactId = typingContactIds[0]!;
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    const lastTypingTimestamp = typingContactIdTimestamps[lastTypingContactId]!;
-    if (
-      lastItemAuthorId === lastTypingContactId &&
-      lastItemTimestamp > lastTypingTimestamp
-    ) {
-      setIsVisible(false);
-    }
-  }, [
-    lastItemAuthorId,
-    lastItemTimestamp,
-    typingContactIds,
+  const hasTypingContactSentLastItem = didOnlyTypingContactSendLastItem(
     typingContactIdTimestamps,
-  ]);
+    lastItemAuthorId,
+    lastItemTimestamp
+  );
 
   // Only animate when the user observes a change in typing contacts, not when first
   // switching to a conversation.
@@ -377,6 +380,10 @@ export function TypingBubble({
   }, [shouldAnimate, typingContactIds]);
 
   if (!isVisible) {
+    return null;
+  }
+  // Hide instantly without animating
+  if (hasTypingContactSentLastItem) {
     return null;
   }
 
