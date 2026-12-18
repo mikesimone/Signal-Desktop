@@ -4040,6 +4040,7 @@ function renderDetails(c, d) {
     el('h2', 'details-name', displayTitle(c))
   );
   const rows = [];
+  let memberRows = [];
   if (!d) {
     rows.push(
       el(
@@ -4107,7 +4108,9 @@ function renderDetails(c, d) {
     }
     rows.push(...photoRows(c, d));
   } else {
-    rows.push(...groupDetailRows(c, d));
+    const groupRows = groupDetailRows(c, d);
+    rows.push(...groupRows);
+    memberRows = groupRows.members;
   }
   if (c.type === 'direct' && !c.noteToSelf && c.id !== selectedId) {
     const message = el('button', 'setting-button primary', 'Message');
@@ -4180,12 +4183,18 @@ function renderDetails(c, d) {
         rows.at(-1).append(bgRemove);
       }
     }
-    if (d?.type === 'group' && d.members.some(m => m.me)) {
-      const leave = el('button', 'setting-button danger', 'Leave group');
-      leave.type = 'button';
-      leave.addEventListener('click', () => confirmLeave(c, d));
-      rows.at(-1).append(leave);
-    }
+  }
+  rows.push(...memberRows);
+  if (
+    conversations.has(c.id) &&
+    d?.type === 'group' &&
+    d.members.some(m => m.me)
+  ) {
+    const leave = el('button', 'setting-button danger', 'Leave group');
+    leave.type = 'button';
+    leave.addEventListener('click', () => confirmLeave(c, d));
+    rows.push(el('div', 'details-actions'));
+    rows.at(-1).append(leave);
   }
   body.replaceChildren(head, ...rows);
   body.scrollTop = scroll;
@@ -4362,7 +4371,11 @@ function groupDetailRows(c, d) {
     rows.push(edit);
   }
 
-  rows.push(
+  // Mike (2026-12-18): the member list goes last, below every option, so a
+  // big group needs no long scroll to reach them; renderDetails puts it
+  // after the chat's actions, with only Leave group under it.
+  const members = [];
+  members.push(
     el(
       'div',
       'setting-heading',
@@ -4373,7 +4386,7 @@ function groupDetailRows(c, d) {
     const add = detailRow('group', 'Add members');
     add.classList.add('clickable');
     add.addEventListener('click', () => openAddMembers(c, d));
-    rows.push(add);
+    members.push(add);
   }
   for (const m of d.members) {
     const row = el('div', 'member-row');
@@ -4395,7 +4408,7 @@ function groupDetailRows(c, d) {
         openMemberMenu(c, m, who, row);
       });
     }
-    rows.push(row);
+    members.push(row);
   }
 
   rows.push(...groupRequestRows(c, d, manage));
@@ -4478,6 +4491,7 @@ function groupDetailRows(c, d) {
       );
     }
   }
+  rows.members = members;
   return rows;
 }
 
@@ -6592,6 +6606,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-17',
+    [
+      "Group details: the group's options, link, permissions and buttons now come before the member list, so big groups need no long scroll. Leave group stays at the bottom.",
+    ],
+  ],
   [
     '2026-12-14',
     [

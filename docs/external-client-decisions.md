@@ -1613,3 +1613,13 @@ none in any album.
   the next unread chat. Not while the photo viewer is open. Page only.
 
 WHY: weekly parity check of 2026-12-14 (8.40 gap).
+
+## F76. Group details: member list last
+
+- In a group's details, the description, Edit group, requests, Group
+  link, Permissions, All media and the chat's buttons come first; the
+  member count, Add members and the member list follow; Leave group is
+  alone at the very bottom. Page only.
+
+WHY: Mike's request of 2026-12-17 (both apps): big groups meant a long
+scroll to reach the options.
