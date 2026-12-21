@@ -1623,3 +1623,14 @@ WHY: weekly parity check of 2026-12-14 (8.40 gap).
 
 WHY: Mike's request of 2026-12-17 (both apps): big groups meant a long
 scroll to reach the options.
+
+## F77. Parity (8.42): time format setting; a sender's name opens the 1:1 chat
+
+- Settings > Appearance > Time format: System, 12-hour or 24-hour, as
+  Signal 8.42 added. It's for the page (localStorage), like Theme; every
+  time shown on the page that has an hour follows it. Signal's own setting
+  on Six is per device and isn't read.
+- In a group, clicking a sender's name opens your 1:1 chat with them, as
+  Signal 8.42 does; the sender's photo still opens their details (F23).
+
+WHY: weekly parity check of 2026-12-21.

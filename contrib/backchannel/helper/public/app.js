@@ -468,6 +468,42 @@ function sortedConversations() {
     );
 }
 
+// Time format (Signal 8.42's 12-hour / 24-hour setting), for this page:
+// 'system', 'h12' or 'h23', kept in localStorage. hc() adds it to any
+// date format that shows the hour.
+function timeFormat() {
+  try {
+    const value = localStorage.getItem('timeFormat');
+    return value === 'h12' || value === 'h23' ? value : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function hc(options) {
+  const cycle = timeFormat();
+  return cycle === 'system' || !options.hour
+    ? options
+    : { ...options, hourCycle: cycle };
+}
+
+function setTimeFormat(value) {
+  try {
+    if (value === 'system') {
+      localStorage.removeItem('timeFormat');
+    } else {
+      localStorage.setItem('timeFormat', value);
+    }
+  } catch {
+    // Not kept; still applies until reload.
+  }
+  messageCache.clear();
+  renderConversations();
+  if (selectedId) {
+    renderMessages();
+  }
+}
+
 function shortTime(ms) {
   if (!ms) {
     return '';
@@ -481,7 +517,7 @@ function shortTime(ms) {
   }
   const d = new Date(ms);
   if (d.toDateString() === new Date().toDateString()) {
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toLocaleTimeString([], hc({ hour: 'numeric', minute: '2-digit' }));
   }
   if (Date.now() - ms < 6 * 24 * 3600_000) {
     return d.toLocaleDateString([], { weekday: 'short' });
@@ -1485,13 +1521,16 @@ function formatTime(ms) {
   const d = new Date(ms);
   const sameDay = d.toDateString() === new Date().toDateString();
   return sameDay
-    ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : d.toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      });
+    ? d.toLocaleTimeString([], hc({ hour: 'numeric', minute: '2-digit' }))
+    : d.toLocaleString(
+        [],
+        hc({
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      );
 }
 
 // Signal shows short emoji-only messages large and without a bubble.
@@ -3171,9 +3210,12 @@ function renderMessage(m, prev, next) {
     const name = nameLine(nameOf(m.authorConversationId), m.author, 'author');
     if (m.authorConversationId) {
       name.classList.add('clickable');
+      name.title = 'Message';
+      // As Signal 8.42: the name opens your 1:1 chat with them; the photo
+      // still opens their details.
       name.addEventListener('click', ev => {
         ev.stopPropagation();
-        openPerson(m.authorConversationId, m.author);
+        openContact(m.authorConversationId);
       });
     }
     bubble.append(name);
@@ -3583,12 +3625,15 @@ function mutedUntilText(c) {
   const sameDay = d.toDateString() === new Date().toDateString();
   return `Muted until ${
     sameDay
-      ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-      : d.toLocaleString([], {
-          weekday: 'short',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
+      ? d.toLocaleTimeString([], hc({ hour: 'numeric', minute: '2-digit' }))
+      : d.toLocaleString(
+          [],
+          hc({
+            weekday: 'short',
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+        )
   }`;
 }
 
@@ -6607,6 +6652,13 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-21',
+    [
+      'Time format in Settings > Appearance: System, 12-hour or 24-hour, as in Signal Desktop.',
+      "In a group, clicking someone's name opens your 1:1 chat with them, as in Signal Desktop; their photo still opens their details.",
+    ],
+  ],
+  [
     '2026-12-17',
     [
       "Group details: the group's options, link, permissions and buttons now come before the member list, so big groups need no long scroll. Leave group stays at the bottom.",
@@ -7150,6 +7202,19 @@ function settingsSections() {
             ['dark', 'Dark'],
           ],
           setPageTheme
+        )
+      ),
+      settingRow(
+        'Time format',
+        'For this page.',
+        settingSelect(
+          timeFormat(),
+          [
+            ['system', 'System'],
+            ['h12', '12-hour'],
+            ['h23', '24-hour'],
+          ],
+          setTimeFormat
         )
       ),
       settingRow(
@@ -8431,11 +8496,14 @@ async function addReminder(m, at) {
       at,
       preview: summarize(m),
     });
-    const when = new Intl.DateTimeFormat(undefined, {
-      weekday: 'short',
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(at);
+    const when = new Intl.DateTimeFormat(
+      undefined,
+      hc({
+        weekday: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    ).format(at);
     toast(`I'll remind you ${when}.`);
   } catch (error) {
     toast(`Reminder not set (${error.code ?? error.message}).`);
@@ -8987,7 +9055,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function formatScheduleTime(ms) {
   const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const time = d.toLocaleTimeString(
+    [],
+    hc({ hour: 'numeric', minute: '2-digit' })
+  );
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const days = Math.floor((d - start) / DAY_MS);
@@ -12667,15 +12738,18 @@ const RECIPIENT_STATUS_TEXT = {
 };
 
 function fullTime(ms) {
-  return new Date(ms).toLocaleString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  return new Date(ms).toLocaleString(
+    [],
+    hc({
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  );
 }
 
 async function openMessageInfo(m) {
