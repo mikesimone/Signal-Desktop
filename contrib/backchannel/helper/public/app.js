@@ -6357,15 +6357,27 @@ function renderImmichTabs() {
     b.addEventListener('click', () => showImmichView(view));
     return b;
   };
+  // Inside an album, the box searches just that album (decision F78).
+  const inAlbum =
+    immichState.view === 'album' || immichState.view === 'albumSearch';
   const search = el('input', 'setting-input');
   search.type = 'search';
-  search.placeholder = 'Smart search, like "beach at sunset"';
-  search.value = immichState.query;
+  search.placeholder = inAlbum
+    ? `Search in ${immichState.albumName ?? 'this album'}`
+    : 'Smart search, like "beach at sunset"';
+  search.value =
+    immichState.view === 'albumSearch' || !inAlbum ? immichState.query : '';
   search.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && search.value.trim()) {
-      e.preventDefault();
-      immichState.query = search.value.trim();
-      showImmichView('search');
+    if (e.key !== 'Enter') {
+      return;
+    }
+    e.preventDefault();
+    const query = search.value.trim();
+    if (inAlbum && !query) {
+      showImmichView('album');
+    } else if (query) {
+      immichState.query = query;
+      showImmichView(inAlbum ? 'albumSearch' : 'search');
     }
   });
   const settings = el('button', 'icon-button');
@@ -6387,7 +6399,7 @@ async function showImmichView(view, { more = false } = {}) {
     return;
   }
   state.view = view;
-  if (view !== 'album') {
+  if (view !== 'album' && view !== 'albumSearch') {
     state.albumId = view === 'recent' ? null : state.albumId;
   }
   renderImmichTabs();
@@ -6408,11 +6420,16 @@ async function showImmichView(view, { more = false } = {}) {
       return;
     }
     const page = more ? state.nextPage : 1;
-    const params = new URLSearchParams({ page: String(page) });
+    const params = new URLSearchParams(
+      typeof page === 'string' ? { cursor: page } : { page: String(page) }
+    );
     let path = 'api/immich/recent';
-    if (view === 'search') {
+    if (view === 'search' || view === 'albumSearch') {
       path = 'api/immich/search';
       params.set('q', state.query);
+      if (view === 'albumSearch') {
+        params.set('albumId', state.albumId);
+      }
     } else if (view === 'album') {
       params.set('albumId', state.albumId);
     }
@@ -6525,6 +6542,14 @@ function immichAssetGrid() {
   const wrap = el('div');
   if (state.view === 'album') {
     wrap.append(el('p', 'sub', state.albumName ?? 'Album'));
+  } else if (state.view === 'albumSearch') {
+    const head = el('p', 'sub');
+    const back = el('button', 'link-button', state.albumName ?? 'Album');
+    back.type = 'button';
+    back.title = 'Show the whole album';
+    back.addEventListener('click', () => showImmichView('album'));
+    head.append(back, ` · "${state.query}"`);
+    wrap.append(head);
   }
   if (state.items.length === 0) {
     wrap.append(el('p', 'sub', 'Nothing here.'));
@@ -6651,6 +6676,13 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-22',
+    [
+      'Immich picker: open an album and the search box searches just that album.',
+      'Settings > Immich: untick albums to keep them out of the Immich search. They stay under Albums, searchable once opened.',
+    ],
+  ],
   [
     '2026-12-21',
     [
@@ -7229,6 +7261,9 @@ function settingsSections() {
       ),
     ],
   });
+  if (immichConnected) {
+    sections.push({ id: 'immich', title: 'Immich', rows: immichSettingsRows });
+  }
   if (!s) {
     return sections;
   }
@@ -7470,6 +7505,96 @@ function settingsSections() {
     ],
   });
   return sections;
+}
+
+// Albums in the Immich picker's main search (decision F78): unticked ones
+// are left out of it but can still be opened and searched inside.
+function immichSettingsRows() {
+  const note = el(
+    'p',
+    'setting-note',
+    "Untick an album to keep its photos out of the Immich picker's search. You can still open it under Albums and search inside it."
+  );
+  const filter = el('input', 'setting-input');
+  filter.type = 'search';
+  filter.placeholder = 'Filter albums';
+  const list = el('div', 'immich-album-list');
+  list.append(el('p', 'sub', 'Loading…'));
+  let albums = [];
+  let hidden = new Set();
+  let prefixes = [];
+  const draw = () => {
+    const query = filter.value.trim().toLocaleLowerCase();
+    list.replaceChildren(
+      ...albums
+        .filter(a => !query || a.name.toLocaleLowerCase().includes(query))
+        .map(a => {
+          const byPrefix = prefixes.some(p => a.name.startsWith(p));
+          const toggle = settingSwitch(
+            !hidden.has(a.id) && !byPrefix,
+            async on => {
+              const next = new Set(hidden);
+              if (on) {
+                next.delete(a.id);
+              } else {
+                next.add(a.id);
+              }
+              try {
+                const saved = await api('api/immich/hiddenAlbums', {
+                  albumIds: [...next],
+                });
+                hidden = new Set(saved.albumIds);
+              } catch (error) {
+                toast(immichError(error));
+              }
+              draw();
+            },
+            byPrefix
+          );
+          return settingRow(
+            a.name || 'Untitled album',
+            `${a.count} item${a.count === 1 ? '' : 's'}${byPrefix ? ' · left out by its name' : ''}`,
+            toggle
+          );
+        })
+    );
+  };
+  filter.addEventListener('input', draw);
+  // Name prefixes, so new sub-albums are left out too.
+  const prefixInput = el('input', 'setting-input');
+  prefixInput.placeholder = 'e.g. 500., 510.';
+  const prefixRow = settingRow(
+    'Also leave out albums starting with',
+    'Comma-separated. New albums with these names are left out by themselves.',
+    prefixInput
+  );
+  prefixInput.addEventListener('change', async () => {
+    const next = prefixInput.value
+      .split(',')
+      .map(p => p.trim())
+      .filter(Boolean);
+    try {
+      const saved = await api('api/immich/hiddenAlbums', { prefixes: next });
+      prefixes = saved.prefixes;
+      prefixInput.value = prefixes.join(', ');
+      draw();
+      toast('Saved.');
+    } catch (error) {
+      toast(immichError(error));
+    }
+  });
+  Promise.all([api('api/immich/albums'), api('api/immich/hiddenAlbums')])
+    .then(([{ albums: all }, saved]) => {
+      albums = [...all].sort((a, b) => a.name.localeCompare(b.name));
+      hidden = new Set(saved.albumIds);
+      prefixes = saved.prefixes;
+      prefixInput.value = prefixes.join(', ');
+      draw();
+    })
+    .catch(error => {
+      list.replaceChildren(el('p', 'sub', immichError(error)));
+    });
+  return [note, prefixRow, filter, list];
 }
 
 function renderSettings() {

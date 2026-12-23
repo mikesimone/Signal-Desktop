@@ -339,7 +339,21 @@ export function createWebServer({
       } else if (req.method === 'GET' && action === 'recent') {
         sendJson(res, 200, await immich.recent(page, q('albumId') || null));
       } else if (req.method === 'GET' && action === 'search') {
-        sendJson(res, 200, await immich.search(q('q').slice(0, 200), page));
+        const cursor = q('cursor').slice(0, 2000);
+        sendJson(
+          res,
+          200,
+          await immich.search(
+            q('q').slice(0, 200),
+            cursor || page,
+            /^[0-9a-f-]{1,64}$/i.test(q('albumId')) ? q('albumId') : null
+          )
+        );
+      } else if (req.method === 'GET' && action === 'hiddenAlbums') {
+        sendJson(res, 200, immich.hiddenAlbums());
+      } else if (req.method === 'POST' && action === 'hiddenAlbums') {
+        const { albumIds, prefixes } = await readJson(req);
+        sendJson(res, 200, immich.setHiddenAlbums({ albumIds, prefixes }));
       } else if (req.method === 'GET' && action === 'albums') {
         sendJson(res, 200, { albums: await immich.albums() });
       } else if (

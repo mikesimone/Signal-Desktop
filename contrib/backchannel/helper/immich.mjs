@@ -10,6 +10,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const PAGE_SIZE = 60;
+const EXCLUDED_MAX_AGE = 5 * 60_000;
 // Recent checks each timeline photo's albums: at most this many per page
 // load, a few at a time.
 const MAX_RECENT_CHECKS = 1000;
@@ -81,10 +82,32 @@ export class Immich {
   #file;
   #config = null;
   #fetch;
+  // Albums left out of the main search (decision F78), by id or by name
+  // prefix (so new sub-albums follow); still listed, searchable once opened.
+  #hiddenFile;
+  #hidden = new Set();
+  #prefixes = [];
+  #excluded = null;
+  #excludedAt = 0;
 
   constructor(dir, fetchImpl = globalThis.fetch) {
     this.#file = dir ? join(dir, 'immich.json') : null;
+    this.#hiddenFile = dir ? join(dir, 'immich-hidden-albums.json') : null;
     this.#fetch = fetchImpl;
+    if (this.#hiddenFile && existsSync(this.#hiddenFile)) {
+      try {
+        const saved = JSON.parse(readFileSync(this.#hiddenFile, 'utf8'));
+        this.#hidden = new Set(
+          (Array.isArray(saved?.albumIds) ? saved.albumIds : []).filter(
+            isAssetId
+          )
+        );
+        this.#prefixes = cleanPrefixes(saved?.prefixes);
+      } catch {
+        this.#hidden = new Set();
+        this.#prefixes = [];
+      }
+    }
     if (this.#file && existsSync(this.#file)) {
       try {
         const parsed = JSON.parse(readFileSync(this.#file, 'utf8'));
@@ -271,14 +294,115 @@ export class Immich {
     };
   }
 
-  async search(query, page = 1) {
-    return this.#assets(
-      await this.#json(this.#config, 'POST', '/api/search/smart', {
+  hiddenAlbums() {
+    return { albumIds: [...this.#hidden], prefixes: [...this.#prefixes] };
+  }
+
+  setHiddenAlbums({ albumIds, prefixes } = {}) {
+    if (albumIds !== undefined) {
+      this.#hidden = new Set(
+        (Array.isArray(albumIds) ? albumIds : []).filter(isAssetId)
+      );
+    }
+    if (prefixes !== undefined) {
+      this.#prefixes = cleanPrefixes(prefixes);
+    }
+    this.#excluded = null;
+    if (this.#hiddenFile) {
+      const tmp = `${this.#hiddenFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.hiddenAlbums()), { mode: 0o600 });
+      renameSync(tmp, this.#hiddenFile);
+    }
+    return this.hiddenAlbums();
+  }
+
+  // Ids to leave out: the picked ones plus every album named with a
+  // prefix, looked up again every few minutes.
+  async #excludedIds() {
+    if (this.#prefixes.length === 0) {
+      return [...this.#hidden];
+    }
+    if (!this.#excluded || Date.now() - this.#excludedAt > EXCLUDED_MAX_AGE) {
+      const ids = new Set(this.#hidden);
+      for (const a of await this.albums()) {
+        if (this.#prefixes.some(p => a.name.startsWith(p))) {
+          ids.add(a.id);
+        }
+      }
+      this.#excluded = [...ids];
+      this.#excludedAt = Date.now();
+    }
+    return this.#excluded;
+  }
+
+  // Immich 3.2+ filter search; null when the server doesn't know filters.
+  async #filtered(query, filter, cursor) {
+    try {
+      return this.#assets(
+        await this.#json(this.#config, 'POST', '/api/search/smart', {
+          query,
+          size: PAGE_SIZE,
+          filter: { ...filter, trashedAt: { eq: null } },
+          ...(cursor ? { cursor } : {}),
+        })
+      );
+    } catch (error) {
+      if (error.status === 400) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  // Smart search: in one album, or everywhere but the left-out albums.
+  // page is a number, or the cursor a filter search gave as nextPage.
+  async search(query, page = 1, albumId = null) {
+    const cursor = typeof page === 'string' ? page : null;
+    const number = cursor ? 1 : page;
+    const legacy = extra =>
+      this.#json(this.#config, 'POST', '/api/search/smart', {
         query,
-        page,
+        page: number,
         size: PAGE_SIZE,
+        ...extra,
+      });
+    if (albumId) {
+      return (
+        (await this.#filtered(
+          query,
+          { albumIds: { any: [albumId] } },
+          cursor
+        )) ?? this.#assets(await legacy({ albumIds: [albumId] }))
+      );
+    }
+    const excluded = await this.#excludedIds();
+    if (excluded.length === 0) {
+      return this.#assets(await legacy({}));
+    }
+    const filtered = await this.#filtered(
+      query,
+      { albumIds: { none: excluded } },
+      cursor
+    );
+    if (filtered) {
+      return filtered;
+    }
+    // Older Immich: check each result's albums.
+    const hidden = new Set(excluded);
+    const result = this.#assets(await legacy({}));
+    const keep = await Promise.all(
+      result.items.map(async item => {
+        const albums = await this.#json(
+          this.#config,
+          'GET',
+          `/api/albums?assetId=${encodeURIComponent(item.id)}`
+        ).catch(() => []);
+        return !(Array.isArray(albums) ? albums : []).some(a =>
+          hidden.has(String(a.id))
+        );
       })
     );
+    return { ...result, items: result.items.filter((_, i) => keep[i]) };
   }
 
   async albums() {
@@ -376,7 +500,12 @@ export class Immich {
         fileName: String(a.originalFileName ?? ''),
         mimeType: String(a.originalMimeType ?? ''),
       })),
-      nextPage: assets.nextPage ? Number(assets.nextPage) : null,
+      // Immich 3.2+'s filter searches page by cursor; older ones by number.
+      nextPage: assets.nextCursor
+        ? String(assets.nextCursor)
+        : assets.nextPage
+          ? Number(assets.nextPage)
+          : null,
     };
   }
 
@@ -431,4 +560,16 @@ export class Immich {
     writeFileSync(tmp, JSON.stringify(this.#config ?? {}), { mode: 0o600 });
     renameSync(tmp, this.#file);
   }
+}
+
+function isAssetId(id) {
+  return typeof id === 'string' && /^[0-9a-f-]{1,64}$/i.test(id);
+}
+
+function cleanPrefixes(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter(p => typeof p === 'string')
+    .map(p => p.trim().slice(0, 100))
+    .filter(Boolean)
+    .slice(0, 50);
 }

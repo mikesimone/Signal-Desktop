@@ -1634,3 +1634,25 @@ scroll to reach the options.
   Signal 8.42 does; the sender's photo still opens their details (F23).
 
 WHY: weekly parity check of 2026-12-21.
+
+## F78. Immich picker: search inside an album; albums left out of search
+
+- In an opened album, the picker's search box searches only that album
+  (Immich filter albumIds any; older servers: flat albumIds).
+- Settings > Immich (when connected) lists the albums with a switch each:
+  off leaves the album out of the picker's main search. A comma-separated
+  "Also leave out albums starting with" list does the same by name
+  prefix, so new sub-albums follow without a visit. Left-out albums are
+  still under Albums and searchable once opened. Kept by the helper in
+  immich-hidden-albums.json (mode 600, {albumIds, prefixes}); prefixes are
+  matched against GET /api/albums, cached five minutes. Nothing is
+  hardcoded: Mike's own prefixes ("500.", "510.") are a setting on Six.
+- Main search with left-out albums uses Immich 3.2+'s filter shape:
+  filter {albumIds: {none: ids}, trashedAt: {eq: null}}, paged by
+  nextCursor (filter can't be mixed with page/visibility). On an older
+  server (400), it falls back to the flat search and drops results whose
+  GET /api/albums?assetId= names a left-out album.
+
+WHY: Mike's request of 2026-12-22 (Web first; Android once he's happy);
+the request format was tested live on his Immich 4.0.1 by his Immich
+Captioning project.

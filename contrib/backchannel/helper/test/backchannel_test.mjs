@@ -1729,7 +1729,9 @@ describe('backchannel helper', () => {
       }
       if (req.url.startsWith('/api/albums?assetId=')) {
         const filed = req.url.endsWith('=filed1');
-        res.end(JSON.stringify(filed ? [{ id: 'a9', albumName: 'Memes' }] : []));
+        res.end(
+          JSON.stringify(filed ? [{ id: 'a9', albumName: 'Memes' }] : [])
+        );
         return;
       }
       if (req.url === '/api/assets/abc1' || req.url === '/api/assets/abc2') {
@@ -1754,6 +1756,20 @@ describe('backchannel helper', () => {
               albumThumbnailAssetId: 'b2',
             },
           ])
+        );
+      } else if (req.url === '/api/search/smart') {
+        let raw = '';
+        req.on('data', d => (raw += d));
+        await new Promise(r => req.on('end', r));
+        seen.at(-1).body = JSON.parse(raw);
+        res.end(
+          JSON.stringify({
+            assets: {
+              items: [{ id: 'abc9', type: 'IMAGE', originalFileName: 'y.jpg' }],
+              nextPage: null,
+              nextCursor: seen.at(-1).body.filter ? 'cur2' : undefined,
+            },
+          })
         );
       } else if (req.url === '/api/search/metadata') {
         let raw = '';
@@ -1839,6 +1855,38 @@ describe('backchannel helper', () => {
       assert.deepEqual(inAlbum.albumIds, ['a1']);
       assert.equal(inAlbum.isNotInAlbum, undefined);
       assert.equal(inAlbum.visibility, undefined);
+      // Search (F78): plain, inside an album, and without left-out albums.
+      const smart = async query => {
+        const r = await http(port, {
+          path: `/${helper.token}/api/immich/search?${query}`,
+        });
+        return {
+          result: JSON.parse(r.text),
+          body: seen.findLast(x => x.url === '/api/search/smart').body,
+        };
+      };
+      const plain = await smart('q=dog&page=1');
+      assert.equal(plain.body.filter, undefined);
+      assert.equal(plain.body.page, 1);
+      const inside = await smart('q=dog&page=1&albumId=a1');
+      assert.deepEqual(inside.body.filter.albumIds, { any: ['a1'] });
+      assert.deepEqual(inside.body.filter.trashedAt, { eq: null });
+      assert.equal(inside.body.page, undefined);
+      const saved = await http(port, {
+        method: 'POST',
+        path: `/${helper.token}/api/immich/hiddenAlbums`,
+        headers: json,
+        body: { prefixes: [' Tri ', ''] },
+      });
+      assert.deepEqual(JSON.parse(saved.text), {
+        albumIds: [],
+        prefixes: ['Tri'],
+      });
+      const without = await smart('q=dog&page=1');
+      assert.deepEqual(without.body.filter.albumIds, { none: ['a1'] });
+      assert.equal(without.result.nextPage, 'cur2');
+      const next = await smart('q=dog&cursor=cur2');
+      assert.equal(next.body.cursor, 'cur2');
       const original = await http(port, {
         path: `/${helper.token}/api/immich/original?id=abc1&mimeType=image%2Fheic`,
       });
