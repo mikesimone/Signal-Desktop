@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 
 import { AUTO_REPLY_MARKER, AutoReply } from '../autoReply.mjs';
 import { AutoSave, savedName } from '../autoSave.mjs';
-import { Immich, localIso } from '../immich.mjs';
+import { Immich, localIso, searchWords } from '../immich.mjs';
 import { ContactPhotoRefresh } from '../contactPhotos.mjs';
 import { Reminders } from '../reminders.mjs';
 import { Transcriber } from '../transcriber.mjs';
@@ -1866,8 +1866,18 @@ describe('backchannel helper', () => {
         };
       };
       const plain = await smart('q=dog&page=1');
-      assert.equal(plain.body.filter, undefined);
-      assert.equal(plain.body.page, 1);
+      assert.deepEqual(plain.body.filter, { trashedAt: { eq: null } });
+      assert.equal(plain.body.page, undefined);
+      // Ranked (F79): caption or file name matches first, then smart order.
+      assert.deepEqual(
+        plain.result.items.map(i => i.id),
+        ['abc1', 'abc9']
+      );
+      const words = seen.findLast(r => r.url === '/api/search/metadata').body;
+      assert.deepEqual(words.filter.or, [
+        { description: { like: 'dog' } },
+        { originalFileName: { like: 'dog' } },
+      ]);
       const inside = await smart('q=dog&page=1&albumId=a1');
       assert.deepEqual(inside.body.filter.albumIds, { any: ['a1'] });
       assert.deepEqual(inside.body.filter.trashedAt, { eq: null });
@@ -2717,5 +2727,16 @@ describe('chat background sync (F73)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Immich search words (F79)', () => {
+  it('keeps words worth matching in captions', () => {
+    assert.deepEqual(searchWords('Boobs feet cartoon'), [
+      'boob',
+      'feet',
+      'cartoon',
+    ]);
+    assert.deepEqual(searchWords('a glass of wine, wine'), ['glass', 'wine']);
   });
 });

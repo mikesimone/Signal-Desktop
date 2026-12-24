@@ -1656,3 +1656,20 @@ WHY: weekly parity check of 2026-12-21.
 WHY: Mike's request of 2026-12-22 (Web first; Android once he's happy);
 the request format was tested live on his Immich 4.0.1 by his Immich
 Captioning project.
+
+## F79. Immich search: photos matching every word first
+
+- Smart search (CLIP) scores a photo against the whole phrase, so with
+  several words a photo showing all of them can sit far down (Mike's
+  example: "boobs feet cartoon" in his memes). On the first page the helper
+  now also asks Immich's metadata search, per word, for photos whose
+  caption (description) or file name contains it (filter or: description
+  like / originalFileName like, same album scope as the search), and puts
+  first the photos matching every word, then those matching at least two,
+  then smart search's own order. Words: lowercase, three letters or more,
+  a plural "s" dropped, at most six. Later pages are smart search's; the
+  page skips photos it already shows. Needs Immich 3.2+ (filter search);
+  older servers keep the plain order.
+
+WHY: Mike's feedback of 2026-12-23 on F78. Most of his memes have
+captions from his Immich Captioning project.

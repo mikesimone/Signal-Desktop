@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 const PAGE_SIZE = 60;
 const EXCLUDED_MAX_AGE = 5 * 60_000;
+const TEXT_MATCH_SIZE = 250;
 // Recent checks each timeline photo's albums: at most this many per page
 // load, a few at a time.
 const MAX_RECENT_CHECKS = 1000;
@@ -366,26 +367,22 @@ export class Immich {
         size: PAGE_SIZE,
         ...extra,
       });
+    const excluded = albumId ? [] : await this.#excludedIds();
+    let scope = {};
     if (albumId) {
-      return (
-        (await this.#filtered(
-          query,
-          { albumIds: { any: [albumId] } },
-          cursor
-        )) ?? this.#assets(await legacy({ albumIds: [albumId] }))
-      );
+      scope = { albumIds: { any: [albumId] } };
+    } else if (excluded.length > 0) {
+      scope = { albumIds: { none: excluded } };
     }
-    const excluded = await this.#excludedIds();
+    const filtered = await this.#filtered(query, scope, cursor);
+    if (filtered) {
+      return cursor ? filtered : this.#ranked(query, scope, filtered);
+    }
+    if (albumId) {
+      return this.#assets(await legacy({ albumIds: [albumId] }));
+    }
     if (excluded.length === 0) {
       return this.#assets(await legacy({}));
-    }
-    const filtered = await this.#filtered(
-      query,
-      { albumIds: { none: excluded } },
-      cursor
-    );
-    if (filtered) {
-      return filtered;
     }
     // Older Immich: check each result's albums.
     const hidden = new Set(excluded);
@@ -403,6 +400,55 @@ export class Immich {
       })
     );
     return { ...result, items: result.items.filter((_, i) => keep[i]) };
+  }
+
+  // Smart search finds photos like the whole phrase, so with several words
+  // a photo with all of them often sits far down (Mike 2026-12-23). The
+  // first page puts first the photos whose caption or file name has every
+  // word, then those with at least two, then smart search's own order.
+  async #ranked(query, scope, smart) {
+    const words = searchWords(query);
+    if (words.length === 0) {
+      return smart;
+    }
+    const lists = await Promise.all(
+      words.map(word =>
+        this.#json(this.#config, 'POST', '/api/search/metadata', {
+          size: TEXT_MATCH_SIZE,
+          filter: {
+            ...scope,
+            trashedAt: { eq: null },
+            or: [
+              { description: { like: word } },
+              { originalFileName: { like: word } },
+            ],
+          },
+        })
+          .then(result => this.#assets(result).items)
+          .catch(() => [])
+      )
+    );
+    const hits = new Map();
+    for (const list of lists) {
+      for (const item of list) {
+        const hit = hits.get(item.id) ?? { item, count: 0 };
+        hit.count += 1;
+        hits.set(item.id, hit);
+      }
+    }
+    const rank = new Map(smart.items.map((item, i) => [item.id, i]));
+    const byRank = (a, b) =>
+      (rank.get(a.item.id) ?? Infinity) - (rank.get(b.item.id) ?? Infinity);
+    const need = Math.min(2, words.length);
+    const top = [...hits.values()]
+      .filter(h => h.count >= need)
+      .sort((a, b) => b.count - a.count || byRank(a, b))
+      .map(h => h.item);
+    const shown = new Set(top.map(item => item.id));
+    return {
+      items: [...top, ...smart.items.filter(item => !shown.has(item.id))],
+      nextPage: smart.nextPage,
+    };
   }
 
   async albums() {
@@ -572,4 +618,17 @@ function cleanPrefixes(list) {
     .map(p => p.trim().slice(0, 100))
     .filter(Boolean)
     .slice(0, 50);
+}
+
+// Words worth matching in captions: lowercase, three letters or more, a
+// plural's "s" dropped ("boobs" also finds "boob"), at most six.
+export function searchWords(query) {
+  const words = String(query ?? '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(w => w.length >= 3)
+    .map(w =>
+      w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w
+    );
+  return [...new Set(words)].slice(0, 6);
 }

@@ -6437,7 +6437,9 @@ async function showImmichView(view, { more = false } = {}) {
     if (immichState !== state) {
       return;
     }
-    state.items.push(...items);
+    // A ranked first page (decision F79) may repeat on later pages.
+    const shown = new Set(state.items.map(item => item.id));
+    state.items.push(...items.filter(item => !shown.has(item.id)));
     state.nextPage = nextPage;
     body.replaceChildren(immichAssetGrid());
   } catch (error) {
@@ -6676,6 +6678,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-23',
+    [
+      'Immich search with several words now shows first the photos whose caption or file name has all of them, then the rest.',
+    ],
+  ],
   [
     '2026-12-22',
     [
