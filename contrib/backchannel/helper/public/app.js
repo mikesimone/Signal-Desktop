@@ -6345,6 +6345,27 @@ function showImmichConnect() {
   setTimeout(() => (server.value ? email : server).focus());
 }
 
+// What the Immich search box looks at (decision F80), kept on this browser.
+const IMMICH_SEARCH_MODES = [
+  ['smart', 'Context', 'what the picture shows, like "dog on a beach"'],
+  ['description', 'Description', 'words in the caption'],
+  ['ocr', 'Text in picture', 'text written in the picture'],
+  ['fileName', 'File name', 'part of the file name'],
+];
+
+function immichSearchMode() {
+  const mode = localStorage.getItem('immichSearchMode');
+  return IMMICH_SEARCH_MODES.some(([m]) => m === mode) ? mode : 'smart';
+}
+
+function immichSearchHint() {
+  const mode = immichSearchMode();
+  if (mode === 'ocr') {
+    return 'Finds pictures with this text written in them.';
+  }
+  return 'Type plain words; no + or quotes needed. Pictures matching every word come first, then those matching some.';
+}
+
 function renderImmichTabs() {
   const tabs = $('immich-tabs');
   const tab = (view, label) => {
@@ -6362,9 +6383,29 @@ function renderImmichTabs() {
     immichState.view === 'album' || immichState.view === 'albumSearch';
   const search = el('input', 'setting-input');
   search.type = 'search';
+  const [, , what] =
+    IMMICH_SEARCH_MODES.find(([m]) => m === immichSearchMode()) ?? [];
   search.placeholder = inAlbum
-    ? `Search in ${immichState.albumName ?? 'this album'}`
-    : 'Smart search, like "beach at sunset"';
+    ? `Search in ${immichState.albumName ?? 'this album'}: ${what}`
+    : `Search ${what}`;
+  search.title = immichSearchHint();
+  const mode = el('select', 'setting-input immich-search-mode');
+  mode.title = 'What to search';
+  for (const [value, label] of IMMICH_SEARCH_MODES) {
+    const option = el('option', '', label);
+    option.value = value;
+    option.selected = value === immichSearchMode();
+    mode.append(option);
+  }
+  mode.addEventListener('change', () => {
+    localStorage.setItem('immichSearchMode', mode.value);
+    const view = immichState.view;
+    if (view === 'search' || view === 'albumSearch') {
+      showImmichView(view);
+    } else {
+      renderImmichTabs();
+    }
+  });
   search.value =
     immichState.view === 'albumSearch' || !inAlbum ? immichState.query : '';
   search.addEventListener('keydown', e => {
@@ -6388,6 +6429,7 @@ function renderImmichTabs() {
   tabs.replaceChildren(
     tab('recent', 'Recent'),
     tab('albums', 'Albums'),
+    mode,
     search,
     settings
   );
@@ -6427,6 +6469,7 @@ async function showImmichView(view, { more = false } = {}) {
     if (view === 'search' || view === 'albumSearch') {
       path = 'api/immich/search';
       params.set('q', state.query);
+      params.set('mode', immichSearchMode());
       if (view === 'albumSearch') {
         params.set('albumId', state.albumId);
       }
@@ -6441,7 +6484,12 @@ async function showImmichView(view, { more = false } = {}) {
     const shown = new Set(state.items.map(item => item.id));
     state.items.push(...items.filter(item => !shown.has(item.id)));
     state.nextPage = nextPage;
-    body.replaceChildren(immichAssetGrid());
+    body.replaceChildren(
+      ...(path === 'api/immich/search'
+        ? [el('p', 'sub immich-search-hint', immichSearchHint())]
+        : []),
+      immichAssetGrid()
+    );
   } catch (error) {
     if (immichState === state) {
       body.replaceChildren(el('p', 'sub', immichError(error)));
@@ -6678,6 +6726,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-24',
+    [
+      'Immich search has a switch for what to search: Context (what the picture shows), Description (caption), Text in picture, or File name. Plain words work; pictures matching every word come first.',
+    ],
+  ],
   [
     '2026-12-23',
     [

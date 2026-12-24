@@ -346,7 +346,10 @@ export function createWebServer({
           await immich.search(
             q('q').slice(0, 200),
             cursor || page,
-            /^[0-9a-f-]{1,64}$/i.test(q('albumId')) ? q('albumId') : null
+            /^[0-9a-f-]{1,64}$/i.test(q('albumId')) ? q('albumId') : null,
+            ['description', 'ocr', 'fileName'].includes(q('mode'))
+              ? q('mode')
+              : 'smart'
           )
         );
       } else if (req.method === 'GET' && action === 'hiddenAlbums') {

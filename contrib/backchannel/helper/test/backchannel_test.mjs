@@ -1873,7 +1873,16 @@ describe('backchannel helper', () => {
         plain.result.items.map(i => i.id),
         ['abc1', 'abc9']
       );
-      const words = seen.findLast(r => r.url === '/api/search/metadata').body;
+      const captions = await smart('q=dog%20beach&page=1&mode=description');
+      assert.equal(captions.result.nextPage, null);
+      const asked = seen
+        .filter(r => r.url === '/api/search/metadata')
+        .slice(-2)
+        .map(r => r.body.filter.description);
+      assert.deepEqual(asked, [{ like: 'dog' }, { like: 'beach' }]);
+      const words = seen.findLast(
+        r => r.url === '/api/search/metadata' && r.body.filter.or
+      ).body;
       assert.deepEqual(words.filter.or, [
         { description: { like: 'dog' } },
         { originalFileName: { like: 'dog' } },

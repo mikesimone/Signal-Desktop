@@ -4608,3 +4608,12 @@ body.resizing-columns {
 .immich-album-list {
   margin-top: 8px;
 }
+
+.immich-search-mode {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.immich-search-hint {
+  margin: 0 0 8px;
+}

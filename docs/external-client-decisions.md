@@ -1673,3 +1673,20 @@ Captioning project.
 
 WHY: Mike's feedback of 2026-12-23 on F78. Most of his memes have
 captions from his Immich Captioning project.
+
+## F80. Immich search: choose what to search
+
+- A switch beside the Immich search box picks what it searches: Context
+  (smart search, what the picture shows; the default, ranked as F79),
+  Description (caption words), Text in picture (OCR) or File name. The
+  choice is kept in the browser (localStorage immichSearchMode) and sent
+  as `mode` to api/immich/search.
+- Description, OCR and file name use Immich's metadata search, one
+  request per word with `like` on that field, in the same album scope as
+  the search (the opened album, or the hidden albums left out), and list
+  photos matching every word first. One page of up to 250 per word. Older
+  servers without the filter shape get one flat search for the whole text.
+- No search syntax: Immich has no + or - operators, so the page says under
+  the box that plain words work and photos matching every word come first.
+
+WHY: Mike's ask of 2026-12-23 21:44 PT after F79.

@@ -357,7 +357,7 @@ export class Immich {
 
   // Smart search: in one album, or everywhere but the left-out albums.
   // page is a number, or the cursor a filter search gave as nextPage.
-  async search(query, page = 1, albumId = null) {
+  async search(query, page = 1, albumId = null, mode = 'smart') {
     const cursor = typeof page === 'string' ? page : null;
     const number = cursor ? 1 : page;
     const legacy = extra =>
@@ -373,6 +373,9 @@ export class Immich {
       scope = { albumIds: { any: [albumId] } };
     } else if (excluded.length > 0) {
       scope = { albumIds: { none: excluded } };
+    }
+    if (mode !== 'smart') {
+      return this.#textSearch(query, scope, mode);
     }
     const filtered = await this.#filtered(query, scope, cursor);
     if (filtered) {
@@ -411,31 +414,10 @@ export class Immich {
     if (words.length === 0) {
       return smart;
     }
-    const lists = await Promise.all(
-      words.map(word =>
-        this.#json(this.#config, 'POST', '/api/search/metadata', {
-          size: TEXT_MATCH_SIZE,
-          filter: {
-            ...scope,
-            trashedAt: { eq: null },
-            or: [
-              { description: { like: word } },
-              { originalFileName: { like: word } },
-            ],
-          },
-        })
-          .then(result => this.#assets(result).items)
-          .catch(() => [])
-      )
-    );
-    const hits = new Map();
-    for (const list of lists) {
-      for (const item of list) {
-        const hit = hits.get(item.id) ?? { item, count: 0 };
-        hit.count += 1;
-        hits.set(item.id, hit);
-      }
-    }
+    const hits = await this.#wordHits(words, scope, [
+      'description',
+      'originalFileName',
+    ]).catch(() => new Map());
     const rank = new Map(smart.items.map((item, i) => [item.id, i]));
     const byRank = (a, b) =>
       (rank.get(a.item.id) ?? Infinity) - (rank.get(b.item.id) ?? Infinity);
@@ -448,6 +430,68 @@ export class Immich {
     return {
       items: [...top, ...smart.items.filter(item => !shown.has(item.id))],
       nextPage: smart.nextPage,
+    };
+  }
+
+  // Per word, the photos whose fields contain it: id -> { item, count }.
+  async #wordHits(words, scope, fields) {
+    const lists = await Promise.all(
+      words.map(word =>
+        this.#json(this.#config, 'POST', '/api/search/metadata', {
+          size: TEXT_MATCH_SIZE,
+          filter: {
+            ...scope,
+            trashedAt: { eq: null },
+            ...(fields.length === 1
+              ? { [fields[0]]: { like: word } }
+              : { or: fields.map(f => ({ [f]: { like: word } })) }),
+          },
+        }).then(result => this.#assets(result).items)
+      )
+    );
+    const hits = new Map();
+    for (const list of lists) {
+      for (const item of list) {
+        const hit = hits.get(item.id) ?? { item, count: 0 };
+        hit.count += 1;
+        hits.set(item.id, hit);
+      }
+    }
+    return hits;
+  }
+
+  // Search by caption, file name or text in the picture (decision F80):
+  // every word counts; photos with all of them first. One page.
+  async #textSearch(query, scope, mode) {
+    const words =
+      mode === 'fileName'
+        ? String(query).trim().split(/\s+/).filter(Boolean).slice(0, 6)
+        : searchWords(query);
+    if (words.length === 0) {
+      return { items: [], nextPage: null };
+    }
+    const field = { fileName: 'originalFileName', ocr: 'ocr' }[mode];
+    let hits;
+    try {
+      hits = await this.#wordHits(words, scope, [field ?? 'description']);
+    } catch {
+      // Older Immich: one flat search for the whole text, album only.
+      return {
+        ...this.#assets(
+          await this.#json(this.#config, 'POST', '/api/search/metadata', {
+            size: TEXT_MATCH_SIZE,
+            [field ?? 'description']: query,
+            ...(scope.albumIds?.any ? { albumIds: scope.albumIds.any } : {}),
+          })
+        ),
+        nextPage: null,
+      };
+    }
+    return {
+      items: [...hits.values()]
+        .sort((a, b) => b.count - a.count)
+        .map(h => h.item),
+      nextPage: null,
     };
   }
 
