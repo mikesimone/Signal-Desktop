@@ -11,7 +11,8 @@ import { join } from 'node:path';
 
 const PAGE_SIZE = 60;
 const EXCLUDED_MAX_AGE = 5 * 60_000;
-const TEXT_MATCH_SIZE = 250;
+const TEXT_MATCH_SIZE = 1000;
+const TEXT_MATCH_MAX = 5000;
 const TEXT_CHECK_MAX = 150;
 // Recent checks each timeline photo's albums: at most this many per page
 // load, a few at a time.
@@ -453,11 +454,10 @@ export class Immich {
       words.map(async word => {
         const found = await Promise.all(
           fields.map(field =>
-            this.#json(this.#config, 'POST', '/api/search/metadata', {
-              size: TEXT_MATCH_SIZE,
+            this.#allPages({
               [field]: word,
               ...(album ? { albumIds: album } : {}),
-            }).then(result => this.#assets(result).items)
+            })
           )
         );
         return new Map(found.flat().map(item => [item.id, item]));
@@ -483,6 +483,27 @@ export class Immich {
       ).map(item => item.id)
     );
     return sorted.filter(h => kept.has(h.item.id));
+  }
+
+  // Every page of a plain metadata search, up to TEXT_MATCH_MAX photos: a
+  // common word ("feet": 1,255 on Mike's server) must not cut off the
+  // photos that also have the rarer words.
+  async #allPages(body) {
+    const items = [];
+    for (let page = 1; items.length < TEXT_MATCH_MAX; page += 1) {
+      const result = this.#assets(
+        await this.#json(this.#config, 'POST', '/api/search/metadata', {
+          ...body,
+          size: TEXT_MATCH_SIZE,
+          page,
+        })
+      );
+      items.push(...result.items);
+      if (!result.nextPage || result.items.length === 0) {
+        break;
+      }
+    }
+    return items;
   }
 
   // Search by caption, file name or text in the picture (decision F80):

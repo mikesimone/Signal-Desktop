@@ -1685,7 +1685,9 @@ captions from his Immich Captioning project.
   request per word with that field as a plain string (Mike's Immich answers
   400 to the filter shape's `{like}` on metadata search, checked live on
   Six), in the opened album if any, and list photos matching every word
-  first. Up to 250 per word; of the best 150, photos in hidden albums are
+  first. Each word's matches are paged (1,000 a page) up to 5,000, so a
+  common word doesn't cut off photos that also have the rarer ones; of the
+  best 150, photos in hidden albums are
   dropped by checking each one's albums. F79's caption ranking uses the
   same per-word requests (description and file name).
 - No search syntax: Immich has no + or - operators, so the page says under

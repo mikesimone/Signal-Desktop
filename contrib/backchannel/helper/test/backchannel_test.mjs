@@ -1787,7 +1787,7 @@ describe('backchannel helper', () => {
                   originalMimeType: 'image/heic',
                 },
               ],
-              nextPage: '2',
+              nextPage: (seen.at(-1).body.page ?? 1) < 2 ? '2' : null,
             },
           })
         );
@@ -1875,14 +1875,16 @@ describe('backchannel helper', () => {
       );
       const captions = await smart('q=dog%20beach&page=1&mode=description');
       assert.equal(captions.result.nextPage, null);
-      const asked = seen
-        .filter(r => r.url === '/api/search/metadata')
+      const firstPages = () =>
+        seen.filter(r => r.url === '/api/search/metadata' && r.body.page === 1);
+      // Every page of each word (two pages here).
+      assert.equal(seen.at(-1).body.page, 2);
+      const asked = firstPages()
         .slice(-2)
         .map(r => r.body.description);
       assert.deepEqual(asked, ['dog', 'beach']);
       // Immich takes plain strings there (F80): one request per word and field.
-      const ranked = seen
-        .filter(r => r.url === '/api/search/metadata')
+      const ranked = firstPages()
         .slice(-4, -2)
         .map(r => r.body);
       assert.deepEqual(
