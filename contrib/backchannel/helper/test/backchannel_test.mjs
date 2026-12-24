@@ -1878,15 +1878,20 @@ describe('backchannel helper', () => {
       const asked = seen
         .filter(r => r.url === '/api/search/metadata')
         .slice(-2)
-        .map(r => r.body.filter.description);
-      assert.deepEqual(asked, [{ like: 'dog' }, { like: 'beach' }]);
-      const words = seen.findLast(
-        r => r.url === '/api/search/metadata' && r.body.filter.or
-      ).body;
-      assert.deepEqual(words.filter.or, [
-        { description: { like: 'dog' } },
-        { originalFileName: { like: 'dog' } },
-      ]);
+        .map(r => r.body.description);
+      assert.deepEqual(asked, ['dog', 'beach']);
+      // Immich takes plain strings there (F80): one request per word and field.
+      const ranked = seen
+        .filter(r => r.url === '/api/search/metadata')
+        .slice(-4, -2)
+        .map(r => r.body);
+      assert.deepEqual(
+        ranked.map(b => [b.description, b.originalFileName, b.filter]),
+        [
+          ['dog', undefined, undefined],
+          [undefined, 'dog', undefined],
+        ]
+      );
       const inside = await smart('q=dog&page=1&albumId=a1');
       assert.deepEqual(inside.body.filter.albumIds, { any: ['a1'] });
       assert.deepEqual(inside.body.filter.trashedAt, { eq: null });

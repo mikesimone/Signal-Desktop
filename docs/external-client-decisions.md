@@ -1682,10 +1682,12 @@ captions from his Immich Captioning project.
   choice is kept in the browser (localStorage immichSearchMode) and sent
   as `mode` to api/immich/search.
 - Description, OCR and file name use Immich's metadata search, one
-  request per word with `like` on that field, in the same album scope as
-  the search (the opened album, or the hidden albums left out), and list
-  photos matching every word first. One page of up to 250 per word. Older
-  servers without the filter shape get one flat search for the whole text.
+  request per word with that field as a plain string (Mike's Immich answers
+  400 to the filter shape's `{like}` on metadata search, checked live on
+  Six), in the opened album if any, and list photos matching every word
+  first. Up to 250 per word; of the best 150, photos in hidden albums are
+  dropped by checking each one's albums. F79's caption ranking uses the
+  same per-word requests (description and file name).
 - No search syntax: Immich has no + or - operators, so the page says under
   the box that plain words work and photos matching every word come first.
 

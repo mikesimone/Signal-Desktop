@@ -12,6 +12,7 @@ import { join } from 'node:path';
 const PAGE_SIZE = 60;
 const EXCLUDED_MAX_AGE = 5 * 60_000;
 const TEXT_MATCH_SIZE = 250;
+const TEXT_CHECK_MAX = 150;
 // Recent checks each timeline photo's albums: at most this many per page
 // load, a few at a time.
 const MAX_RECENT_CHECKS = 1000;
@@ -388,10 +389,18 @@ export class Immich {
       return this.#assets(await legacy({}));
     }
     // Older Immich: check each result's albums.
-    const hidden = new Set(excluded);
     const result = this.#assets(await legacy({}));
+    return { ...result, items: await this.#notHidden(result.items, excluded) };
+  }
+
+  // The items in none of the hidden albums, by asking each one's albums.
+  async #notHidden(items, excluded) {
+    if (excluded.length === 0) {
+      return items;
+    }
+    const hidden = new Set(excluded);
     const keep = await Promise.all(
-      result.items.map(async item => {
+      items.map(async item => {
         const albums = await this.#json(
           this.#config,
           'GET',
@@ -402,7 +411,7 @@ export class Immich {
         );
       })
     );
-    return { ...result, items: result.items.filter((_, i) => keep[i]) };
+    return items.filter((_, i) => keep[i]);
   }
 
   // Smart search finds photos like the whole phrase, so with several words
@@ -417,12 +426,12 @@ export class Immich {
     const hits = await this.#wordHits(words, scope, [
       'description',
       'originalFileName',
-    ]).catch(() => new Map());
+    ]).catch(() => []);
     const rank = new Map(smart.items.map((item, i) => [item.id, i]));
     const byRank = (a, b) =>
       (rank.get(a.item.id) ?? Infinity) - (rank.get(b.item.id) ?? Infinity);
     const need = Math.min(2, words.length);
-    const top = [...hits.values()]
+    const top = hits
       .filter(h => h.count >= need)
       .sort((a, b) => b.count - a.count || byRank(a, b))
       .map(h => h.item);
@@ -433,31 +442,47 @@ export class Immich {
     };
   }
 
-  // Per word, the photos whose fields contain it: id -> { item, count }.
+  // Per word, the photos whose fields contain it, most words first, as
+  // [{ item, count }]. Immich's metadata search takes only plain strings
+  // here (its filter shape answers 400 for { like }, seen live on Six), so
+  // one request per word and field, in the album if one is open; photos in
+  // hidden albums are then dropped one by one (the best TEXT_CHECK_MAX).
   async #wordHits(words, scope, fields) {
+    const album = scope.albumIds?.any;
     const lists = await Promise.all(
-      words.map(word =>
-        this.#json(this.#config, 'POST', '/api/search/metadata', {
-          size: TEXT_MATCH_SIZE,
-          filter: {
-            ...scope,
-            trashedAt: { eq: null },
-            ...(fields.length === 1
-              ? { [fields[0]]: { like: word } }
-              : { or: fields.map(f => ({ [f]: { like: word } })) }),
-          },
-        }).then(result => this.#assets(result).items)
-      )
+      words.map(async word => {
+        const found = await Promise.all(
+          fields.map(field =>
+            this.#json(this.#config, 'POST', '/api/search/metadata', {
+              size: TEXT_MATCH_SIZE,
+              [field]: word,
+              ...(album ? { albumIds: album } : {}),
+            }).then(result => this.#assets(result).items)
+          )
+        );
+        return new Map(found.flat().map(item => [item.id, item]));
+      })
     );
     const hits = new Map();
     for (const list of lists) {
-      for (const item of list) {
+      for (const item of list.values()) {
         const hit = hits.get(item.id) ?? { item, count: 0 };
         hit.count += 1;
         hits.set(item.id, hit);
       }
     }
-    return hits;
+    const sorted = [...hits.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, TEXT_CHECK_MAX);
+    const kept = new Set(
+      (
+        await this.#notHidden(
+          sorted.map(h => h.item),
+          scope.albumIds?.none ?? []
+        )
+      ).map(item => item.id)
+    );
+    return sorted.filter(h => kept.has(h.item.id));
   }
 
   // Search by caption, file name or text in the picture (decision F80):
@@ -470,29 +495,10 @@ export class Immich {
     if (words.length === 0) {
       return { items: [], nextPage: null };
     }
-    const field = { fileName: 'originalFileName', ocr: 'ocr' }[mode];
-    let hits;
-    try {
-      hits = await this.#wordHits(words, scope, [field ?? 'description']);
-    } catch {
-      // Older Immich: one flat search for the whole text, album only.
-      return {
-        ...this.#assets(
-          await this.#json(this.#config, 'POST', '/api/search/metadata', {
-            size: TEXT_MATCH_SIZE,
-            [field ?? 'description']: query,
-            ...(scope.albumIds?.any ? { albumIds: scope.albumIds.any } : {}),
-          })
-        ),
-        nextPage: null,
-      };
-    }
-    return {
-      items: [...hits.values()]
-        .sort((a, b) => b.count - a.count)
-        .map(h => h.item),
-      nextPage: null,
-    };
+    const field =
+      { fileName: 'originalFileName', ocr: 'ocr' }[mode] ?? 'description';
+    const hits = await this.#wordHits(words, scope, [field]);
+    return { items: hits.map(h => h.item), nextPage: null };
   }
 
   async albums() {
