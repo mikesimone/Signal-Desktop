@@ -1694,3 +1694,22 @@ captions from his Immich Captioning project.
   the box that plain words work and photos matching every word come first.
 
 WHY: Mike's ask of 2026-12-23 21:44 PT after F79.
+
+## F81. View safety number
+
+- Signal's "View safety number" (SafetyNumberViewer) for a 1:1 chat. New
+  bridge methods: `safetyNumbers.get` (conversations.read) returns the 60
+  digits in 12 blocks from generateSafetyNumber, the QR bytes as base64
+  and whether you marked them verified; `safetyNumbers.setVerified`
+  (identity.manage, the capability F35 added, so no new Allow) toggles
+  verification like the screen's button (ConversationModel.toggleVerified).
+  When their key changed meanwhile (OutgoingIdentityKeyError) it reloads
+  their profile as Signal does and returns `changed: true`, and the page
+  shows the new number with a note instead of marking it.
+- Page: "View safety number" in a person's chat details opens a dialog
+  with the digits and Mark as verified / Clear verification. No QR code is
+  drawn (the page has no QR encoder); comparing digits verifies the same.
+  People without an ACI get Signal's "after you exchange messages" text.
+
+WHY: weekly parity routine, 2026-12-28; the gap list's last "partial" in
+the chat header.

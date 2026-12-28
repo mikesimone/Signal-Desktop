@@ -184,6 +184,8 @@ export const Method = {
   ChatFoldersList: 'chatFolders.list',
   SafetyNumbersChanged: 'safetyNumbers.changed',
   SafetyNumbersAccept: 'safetyNumbers.accept',
+  SafetyNumbersGet: 'safetyNumbers.get',
+  SafetyNumbersSetVerified: 'safetyNumbers.setVerified',
   ContactsSync: 'contacts.sync',
   MessagesGetEditHistory: 'messages.getEditHistory',
   MessagesGetDetails: 'messages.getDetails',
@@ -249,6 +251,8 @@ export const SERVICE_METHOD_CAPABILITIES = {
   // Who stops a send with UNTRUSTED_IDENTITY (decision F35).
   [Method.SafetyNumbersChanged]: Capability.ConversationsRead,
   [Method.SafetyNumbersAccept]: Capability.IdentityManage,
+  [Method.SafetyNumbersGet]: Capability.ConversationsRead,
+  [Method.SafetyNumbersSetVerified]: Capability.IdentityManage,
   [Method.ContactsSync]: Capability.SettingsManage,
   [Method.MessagesGetEditHistory]: Capability.MessagesRead,
   [Method.MessagesGetDetails]: Capability.MessagesRead,
@@ -1663,6 +1667,35 @@ export type SafetyNumbersAcceptParamsType = z.infer<
   typeof safetyNumbersAcceptParamsSchema
 >;
 
+// Fork addition (decision F81): Signal's "View safety number" screen for a
+// 1:1 chat. `get` gives the 60 digits in 12 blocks, the QR code's bytes
+// (base64) and whether you marked them verified; `setVerified` is the
+// screen's "Mark as verified" / "Clear verification".
+export const safetyNumbersGetParamsSchema = z
+  .object({ conversationId: conversationIdSchema })
+  .strict();
+export type SafetyNumbersGetParamsType = z.infer<
+  typeof safetyNumbersGetParamsSchema
+>;
+export type SafetyNumbersGetResultType = Readonly<{
+  available: boolean;
+  numberBlocks: ReadonlyArray<string>;
+  qr: string | null;
+  verified: boolean;
+}>;
+
+export const safetyNumbersSetVerifiedParamsSchema = z
+  .object({ conversationId: conversationIdSchema, verified: z.boolean() })
+  .strict();
+export type SafetyNumbersSetVerifiedParamsType = z.infer<
+  typeof safetyNumbersSetVerifiedParamsSchema
+>;
+export type SafetyNumbersSetVerifiedResultType = Readonly<{
+  verified: boolean;
+  // Their safety number changed meanwhile: show the new one first.
+  changed: boolean;
+}>;
+
 // Fork additions: Signal's compose button (decision F20). contacts.list is
 // the people its "New chat" and "New group" lists offer.
 export const contactsListParamsSchema = z
@@ -1885,6 +1918,8 @@ export const SERVICE_PARAM_SCHEMAS = {
   [Method.ChatFoldersList]: chatFoldersListParamsSchema,
   [Method.SafetyNumbersChanged]: safetyNumbersChangedParamsSchema,
   [Method.SafetyNumbersAccept]: safetyNumbersAcceptParamsSchema,
+  [Method.SafetyNumbersGet]: safetyNumbersGetParamsSchema,
+  [Method.SafetyNumbersSetVerified]: safetyNumbersSetVerifiedParamsSchema,
   [Method.ContactsSync]: contactsSyncParamsSchema,
   [Method.MessagesGetEditHistory]: messagesGetEditHistoryParamsSchema,
   [Method.MessagesGetDetails]: messagesGetDetailsParamsSchema,

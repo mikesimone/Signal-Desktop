@@ -11,11 +11,20 @@ import { getRecipientsByConversation } from '../../util/getRecipientsByConversat
 import { getConversationIdsStoppedForVerification } from '../../state/selectors/conversations.dom.ts';
 import { drop } from '../../util/drop.std.ts';
 import { isNotNil } from '../../util/isNotNil.std.ts';
+import { isAciString } from '../../util/isAciString.std.ts';
+import { isMe } from '../../util/whatTypeOfConversation.dom.ts';
+import { generateSafetyNumber } from '../../util/safetyNumber.preload.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import * as Errors from '../../types/errors.std.ts';
 import type { ServiceResultType } from '../hostTypes.std.ts';
 import type {
   SafetyNumbersAcceptParamsType,
   SafetyNumbersChangedParamsType,
   SafetyNumbersChangedResultType,
+  SafetyNumbersGetParamsType,
+  SafetyNumbersGetResultType,
+  SafetyNumbersSetVerifiedParamsType,
+  SafetyNumbersSetVerifiedResultType,
 } from '../protocol.std.ts';
 import { ErrorCode } from '../protocol.std.ts';
 import { getListedConversation } from './serviceHelpers.preload.ts';
@@ -124,4 +133,87 @@ export async function acceptSafetyNumbers({
   );
   await accept(accepting);
   return { ok: true, value: { accepted: accepting.length } };
+}
+
+// Decision F81: Signal's "View safety number" (SafetyNumberViewer) for a
+// person with an ACI; others have none, as in Signal.
+function safetyNumberContact(
+  conversationId: string
+): ConversationModel | undefined {
+  const model = getListedConversation(conversationId);
+  return model && model.get('type') === 'private' && !isMe(model.attributes)
+    ? model
+    : undefined;
+}
+
+export async function getSafetyNumber({
+  conversationId,
+}: SafetyNumbersGetParamsType): Promise<ServiceResultType> {
+  const model = safetyNumberContact(conversationId);
+  if (!model) {
+    return { ok: false, code: ErrorCode.NotFound };
+  }
+  const contact = model.format();
+  if (!isAciString(contact.serviceId)) {
+    const value: SafetyNumbersGetResultType = {
+      available: false,
+      numberBlocks: [],
+      qr: null,
+      verified: false,
+    };
+    return { ok: true, value };
+  }
+  try {
+    const { numberBlocks, qrData } = await generateSafetyNumber(contact);
+    const value: SafetyNumbersGetResultType = {
+      available: true,
+      numberBlocks,
+      qr: Bytes.toBase64(qrData),
+      verified: model.isVerified(),
+    };
+    return { ok: true, value };
+  } catch (error) {
+    log.warn(`getSafetyNumber: ${Errors.toLogFormat(error)}`);
+    const value: SafetyNumbersGetResultType = {
+      available: false,
+      numberBlocks: [],
+      qr: null,
+      verified: false,
+    };
+    return { ok: true, value };
+  }
+}
+
+// As the screen's toggle (ducks/safetyNumber toggleVerified): when their
+// key changed underneath, Signal reloads their profile and shows the new
+// number instead of marking it.
+export async function setSafetyNumberVerified({
+  conversationId,
+  verified,
+}: SafetyNumbersSetVerifiedParamsType): Promise<ServiceResultType> {
+  const model = safetyNumberContact(conversationId);
+  if (!model) {
+    return { ok: false, code: ErrorCode.NotFound };
+  }
+  let changed = false;
+  if (verified !== model.isVerified()) {
+    try {
+      await model.toggleVerified();
+    } catch (error) {
+      const keyError =
+        error instanceof Error
+          ? error
+          : (error?.errors as Array<Error> | undefined)?.[0];
+      if (keyError?.name !== 'OutgoingIdentityKeyError') {
+        throw error;
+      }
+      await model.getProfiles();
+      changed = true;
+    }
+  }
+  const value: SafetyNumbersSetVerifiedResultType = {
+    verified: model.isVerified(),
+    changed,
+  };
+  return { ok: true, value };
 }

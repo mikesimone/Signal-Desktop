@@ -907,6 +907,29 @@ export function createWebServer({
       );
       return;
     }
+    // Signal's "View safety number" (decision F81).
+    if (req.method === 'GET' && route === 'api/safetyNumber') {
+      sendJson(
+        res,
+        200,
+        await bridge.call('safetyNumbers.get', {
+          conversationId: url.searchParams.get('conversationId'),
+        })
+      );
+      return;
+    }
+    if (req.method === 'POST' && route === 'api/safetyNumber/verified') {
+      const { conversationId, verified } = await readJson(req);
+      sendJson(
+        res,
+        200,
+        await bridge.call('safetyNumbers.setVerified', {
+          conversationId,
+          verified,
+        })
+      );
+      return;
+    }
     if (req.method === 'GET' && route === 'api/messageInfo') {
       sendJson(
         res,

@@ -4617,3 +4617,18 @@ body.resizing-columns {
 .immich-search-hint {
   margin: 0 0 8px;
 }
+
+.safety-number-grid {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: center;
+  gap: 8px 18px;
+  margin: 12px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 1px;
+}
+
+.safety-verified {
+  text-align: center;
+}

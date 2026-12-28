@@ -185,6 +185,8 @@ export class FakeBridge {
   // conversationId -> reason, for messages.sendText refusals
   sendRefusals = new Map();
   // What hello advertises.
+  verified = new Set();
+
   offered = [
     'conversations.read',
     'messages.read',
@@ -377,6 +379,25 @@ export class FakeBridge {
         session.handles = params.handled;
         this.notificationsHandled = params.handled;
         this.#reply(session, id, { handled: params.handled });
+        return;
+      // Decision F81.
+      case 'safetyNumbers.get':
+        this.#reply(session, id, {
+          available: true,
+          numberBlocks: Array.from({ length: 12 }, (_, i) =>
+            String(10000 + i * 1111)
+          ),
+          qr: null,
+          verified: this.verified.has(params.conversationId),
+        });
+        return;
+      case 'safetyNumbers.setVerified':
+        if (params.verified) {
+          this.verified.add(params.conversationId);
+        } else {
+          this.verified.delete(params.conversationId);
+        }
+        this.#reply(session, id, { verified: params.verified, changed: false });
         return;
       case 'conversations.list':
         this.#reply(session, id, {

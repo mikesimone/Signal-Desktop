@@ -4167,6 +4167,13 @@ function renderDetails(c, d) {
     rows.push(el('div', 'details-actions'));
     rows.at(-1).append(message);
   }
+  if (c.type === 'direct' && !c.noteToSelf) {
+    // Signal's "View safety number" (decision F81).
+    const safety = detailRow('check', 'View safety number');
+    safety.classList.add('clickable');
+    safety.addEventListener('click', () => openSafetyNumber(c));
+    rows.push(safety);
+  }
   if (conversations.has(c.id)) {
     const media = detailRow('media', 'All media');
     media.classList.add('clickable');
@@ -6726,6 +6733,12 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-28',
+    [
+      "View safety number: open a person's chat details to see your safety number with them, and mark them verified.",
+    ],
+  ],
   [
     '2026-12-24',
     [
@@ -12987,6 +13000,98 @@ async function openMessageInfo(m) {
   body.replaceChildren(...sections);
 }
 
+// --- safety number view (decision F81) ---------------------------------------
+// As Signal's SafetyNumberViewer: the 60 digits to compare with theirs, and
+// "Mark as verified" / "Clear verification".
+async function openSafetyNumber(c, note = null) {
+  const body = $('safety-number-body');
+  body.replaceChildren(el('p', 'setting-note', 'Loading…'));
+  $('safety-number').hidden = false;
+  let info;
+  try {
+    info = await api(
+      `api/safetyNumber?${new URLSearchParams({ conversationId: c.id })}`
+    );
+  } catch (error) {
+    body.replaceChildren(
+      el(
+        'p',
+        'setting-note',
+        `Couldn't load the safety number (${error.code ?? error.message}).`
+      )
+    );
+    return;
+  }
+  if (!info.available) {
+    body.replaceChildren(
+      el(
+        'p',
+        'setting-note',
+        `You'll be able to see your safety number with ${c.title} after you exchange messages.`
+      )
+    );
+    return;
+  }
+  const grid = el('div', 'safety-number-grid');
+  for (const block of info.numberBlocks) {
+    grid.append(el('span', '', block));
+  }
+  const rows = [];
+  if (note) {
+    rows.push(el('p', 'setting-note', note));
+  }
+  rows.push(
+    el(
+      'p',
+      'setting-note',
+      `To verify end-to-end encryption with ${c.title}, compare these numbers with the ones on their device.`
+    ),
+    grid
+  );
+  if (info.verified) {
+    rows.push(
+      el('p', 'sub safety-verified', `✓ You marked ${c.title} as verified`)
+    );
+  }
+  if (capabilities.includes('identity.manage')) {
+    const toggle = el(
+      'button',
+      'setting-button primary',
+      info.verified ? 'Clear verification' : 'Mark as verified'
+    );
+    toggle.type = 'button';
+    toggle.addEventListener('click', async () => {
+      toggle.disabled = true;
+      try {
+        const result = await api('api/safetyNumber/verified', {
+          conversationId: c.id,
+          verified: !info.verified,
+        });
+        await openSafetyNumber(
+          c,
+          result.changed
+            ? `${c.title}'s safety number just changed. Compare the new one before you mark it verified.`
+            : null
+        );
+      } catch (error) {
+        toggle.disabled = false;
+        toast(`Couldn't change verification (${error.code ?? error.message}).`);
+      }
+    });
+    const actions = el('div', 'details-actions');
+    actions.append(toggle);
+    rows.push(actions);
+  }
+  body.replaceChildren(...rows);
+}
+
+function closeSafetyNumber() {
+  $('safety-number').hidden = true;
+}
+
+$('safety-number-close').append(icon('close'));
+$('safety-number-close').addEventListener('click', closeSafetyNumber);
+
 function closeMessageInfo() {
   $('message-info').hidden = true;
 }
@@ -13527,6 +13632,8 @@ document.addEventListener('keydown', e => {
       endSelect();
     } else if (!$('starred').hidden) {
       closeStarred();
+    } else if (!$('safety-number').hidden) {
+      closeSafetyNumber();
     } else if (!$('block-chooser').hidden) {
       closeBlockChooser();
     } else if (!$('forward').hidden) {

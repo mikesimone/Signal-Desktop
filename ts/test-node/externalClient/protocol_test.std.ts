@@ -24,6 +24,8 @@ import {
   chatFoldersListParamsSchema,
   safetyNumbersChangedParamsSchema,
   safetyNumbersAcceptParamsSchema,
+  safetyNumbersGetParamsSchema,
+  safetyNumbersSetVerifiedParamsSchema,
   contactsSyncParamsSchema,
   messagesGetEditHistoryParamsSchema,
   Capability,
@@ -434,6 +436,23 @@ describe('externalClient/protocol', () => {
           kind: 'files',
           cursor: "1' OR 1=1",
         })
+      );
+    });
+
+    it('validates safety number view params (F81)', () => {
+      const conversationId = '8a5f4a1e-1b3a-4c3e-9d2f-0123456789ab';
+      assert.isTrue(
+        safetyNumbersGetParamsSchema.safeParse({ conversationId }).success
+      );
+      assert.isTrue(
+        safetyNumbersSetVerifiedParamsSchema.safeParse({
+          conversationId,
+          verified: true,
+        }).success
+      );
+      assert.isFalse(
+        safetyNumbersSetVerifiedParamsSchema.safeParse({ conversationId })
+          .success
       );
     });
 

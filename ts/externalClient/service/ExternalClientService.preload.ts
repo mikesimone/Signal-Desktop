@@ -50,6 +50,8 @@ import { syncContacts } from './ExternalClientContactSync.preload.ts';
 import { sendContact } from './ExternalClientContactCards.preload.ts';
 import {
   acceptSafetyNumbers,
+  getSafetyNumber,
+  setSafetyNumberVerified,
   listChangedSafetyNumbers,
 } from './ExternalClientSafetyNumbers.preload.ts';
 import {
@@ -571,6 +573,14 @@ async function dispatch(
     case Method.SafetyNumbersAccept: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
       return params.success ? acceptSafetyNumbers(params.data) : invalid;
+    }
+    case Method.SafetyNumbersGet: {
+      const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
+      return params.success ? getSafetyNumber(params.data) : invalid;
+    }
+    case Method.SafetyNumbersSetVerified: {
+      const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
+      return params.success ? setSafetyNumberVerified(params.data) : invalid;
     }
     case Method.ContactsSync: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
