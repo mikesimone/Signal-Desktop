@@ -6,8 +6,6 @@ import { assert } from 'chai';
 import { rewriteForChat } from '../../externalClient/forwardEdit.std.ts';
 
 const P = '￼';
-const titles: Record<string, string> = { ann: 'Ann Lee', bob: 'Bob' };
-const titleOf = (id: string) => titles[id] ?? 'Someone';
 
 describe('externalClient/forwardEdit', () => {
   // "hi @Ann and @Bob!" with Bob bold through the "!".
@@ -21,33 +19,39 @@ describe('externalClient/forwardEdit', () => {
   };
 
   it('keeps mentions of members as they are', () => {
-    const out = rewriteForChat(edit, () => true, titleOf);
+    const out = rewriteForChat(edit, () => true);
     assert.deepEqual(out, edit);
   });
 
-  it('writes out mentions of non-members and moves styles', () => {
-    const out = rewriteForChat(edit, id => id === 'bob', titleOf);
-    assert.strictEqual(out?.body, `hi @Ann Lee and ${P}!`);
-    assert.deepEqual(out?.mentions, [{ start: 16, conversationId: 'bob' }]);
-    assert.deepEqual(out?.formatting, [
-      { start: 16, length: 2, style: 'bold' },
-    ]);
+  it('leaves out non-members and moves styles (F83)', () => {
+    const out = rewriteForChat(edit, id => id === 'bob');
+    assert.strictEqual(out?.body, `hi and ${P}!`);
+    assert.deepEqual(out?.mentions, [{ start: 7, conversationId: 'bob' }]);
+    assert.deepEqual(out?.formatting, [{ start: 7, length: 2, style: 'bold' }]);
   });
 
-  it('grows a style that covers a written-out mention', () => {
+  it('leaves no double or trailing space', () => {
+    const one = (body: string, start: number) =>
+      rewriteForChat(
+        { body, mentions: [{ start, conversationId: 'ann' }], formatting: [] },
+        () => false
+      )?.body;
+    assert.strictEqual(one(`${P} look at this`, 0), 'look at this');
+    assert.strictEqual(one(`look at this ${P}`, 13), 'look at this');
+    assert.strictEqual(one(`thanks ${P}!`, 7), 'thanks!');
+  });
+
+  it('drops a style that only covered a left-out mention', () => {
     const out = rewriteForChat(
       {
         body: `${P}!`,
         mentions: [{ start: 0, conversationId: 'ann' }],
-        formatting: [{ start: 0, length: 2, style: 'italic' }],
+        formatting: [{ start: 0, length: 1, style: 'italic' }],
       },
-      () => false,
-      titleOf
+      () => false
     );
-    assert.strictEqual(out?.body, '@Ann Lee!');
-    assert.deepEqual(out?.formatting, [
-      { start: 0, length: 9, style: 'italic' },
-    ]);
+    assert.strictEqual(out?.body, '!');
+    assert.deepEqual(out?.formatting, []);
   });
 
   it('refuses a mention that is not at a placeholder', () => {
@@ -58,8 +62,7 @@ describe('externalClient/forwardEdit', () => {
           mentions: [{ start: 1, conversationId: 'ann' }],
           formatting: [],
         },
-        () => true,
-        titleOf
+        () => true
       )
     );
   });

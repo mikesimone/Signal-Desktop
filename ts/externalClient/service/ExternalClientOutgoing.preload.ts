@@ -395,8 +395,7 @@ function editForChat(
       mentions: edit.mentions ?? [],
       formatting: edit.formatting ?? [],
     },
-    id => members.has(id),
-    id => window.ConversationController.get(id)?.getTitle() ?? 'Someone'
+    id => members.has(id)
   );
   const ranges =
     text && toBodyRanges(model, text.body, text.mentions, text.formatting);

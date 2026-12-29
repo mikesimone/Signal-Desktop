@@ -1742,3 +1742,16 @@ From Backchannel Android 29 (Mike approved 2026-12-29; parity rule).
   it.
 
 WHY: Android thread's parity handoff of 2026-12-29.
+
+## F83. Forward: a tag is left out where that person isn't a member
+
+- Mike, 2026-12-29: "I want to be able to @ somebody, and, for every group
+  they're in, it @'s them, and leaves their name out if they're not in
+  that group." F32 wrote such tags out as plain "@Name" text; now
+  rewriteForChat drops them, with one neighbouring space so no double or
+  trailing space is left, and moves or drops the styles to match.
+- Checked on the page with the test bridge: after Forward and picking a
+  group, typing @ lists the picked groups' members; the text can be
+  edited and each attachment removed before sending (F32). Forwarding a
+  selection "one by one" (F69) has no edit box; "Forward as one message"
+  does.

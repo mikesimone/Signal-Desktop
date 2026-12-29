@@ -6852,6 +6852,12 @@ const WHATS_NEW = [
   [
     '2026-12-29',
     [
+      'Forwarding with an @tag: each group gets the tag only if that person is in it; other chats get the message without their name.',
+    ],
+  ],
+  [
+    '2026-12-29',
+    [
       'Side chats: right-click a group message and choose "Start side chat" to make a new group with some of its members. Its first message quotes the original, with "Go to original message".',
       'Jump to date… and, in groups, Messages from… in the chat menu.',
       'Export chat… in the chat menu saves a chat as a web page with photos (.zip) or plain text. It all stays on this computer.',
