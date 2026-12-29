@@ -1755,3 +1755,19 @@ WHY: Android thread's parity handoff of 2026-12-29.
   edited and each attachment removed before sending (F32). Forwarding a
   selection "one by one" (F69) has no edit box; "Forward as one message"
   does.
+
+## F84. Photo viewer zoom; marker text out of chat list previews
+
+- Mike, 2026-12-29: a magnifying glass just outside the photo's top right
+  corner; clicking it gives zoom and pan "so smaller images can actually be
+  seen". Double-clicking the photo does the same. While zoomed, scroll zooms
+  around the pointer (1x to 10x, so a small photo also goes past its own
+  pixel size), drag moves it, and Escape or the magnifier (now at the
+  stage's corner, as a zoom-out) goes back; a click doesn't close the
+  viewer then and a touch swipe doesn't step. Stepping to another photo or
+  resizing the window ends it. Page only.
+- The chat list preview hid nothing of Backchannel's markers: Note to Self
+  showed "Chat background (Backchannel) bc-bg:…". Background messages
+  (F71, F73) now give an empty preview; silent and auto-reply markers and
+  a side chat's bc-side line (F82) are dropped from it. (Spotted by the
+  coordinator in Mike's screenshot.)

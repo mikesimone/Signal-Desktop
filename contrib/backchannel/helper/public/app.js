@@ -170,6 +170,8 @@ const ICONS = {
     'M20 11.5 12.4 19a5 5 0 0 1-7-7l7.8-7.8a3.3 3.3 0 0 1 4.7 4.7l-7.8 7.8a1.7 1.7 0 0 1-2.4-2.4L15 6.9',
   forward: 'M14 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v2',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4.5 4.5',
+  zoom: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4.5 4.5M11 8v6M8 11h6',
+  zoomOut: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4.5 4.5M8 11h6',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   poll: 'M5 20V11M12 20V4M19 20v-6',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
@@ -613,7 +615,16 @@ function previewLine(c) {
   if (last.deleted) {
     return 'This message was deleted';
   }
-  const text = (last.text ?? '').replace(/\s+/g, ' ');
+  let raw = last.text ?? '';
+  // Backchannel's markers (F57, F71, F73, F82): background messages aren't
+  // shown, others lose their marker and a side chat its bc-side line.
+  if (/\u2063[\u2060\u2061]$/.test(raw) || /(^|\s)bc-bg:/.test(raw)) {
+    return '';
+  }
+  raw = raw
+    .replace(/\sbc-side:\S*(\u2063\u2063)?$/, '')
+    .replace(/\u2063[\u2062-\u2064]$/, '');
+  const text = raw.replace(/\s+/g, ' ');
   return last.author && c.type === 'group' ? `${last.author}: ${text}` : text;
 }
 
@@ -2603,7 +2614,26 @@ function showLightboxItem() {
   }
   content.src = attachmentUrl(m, index, a);
   // Replacing the stage drops (and so stops) a playing video.
+  endZoom();
   $('lightbox-stage').replaceChildren(content);
+  if (content.tagName === 'IMG') {
+    // Zoom (decision F84): a magnifier by the photo's top right corner.
+    const zoom = el('button', 'icon-button lightbox-zoom');
+    zoom.type = 'button';
+    zoom.title = 'Zoom (scroll to zoom, drag to move)';
+    zoom.setAttribute('aria-label', 'Zoom');
+    zoom.append(icon('zoom'));
+    zoom.addEventListener('click', e => {
+      e.stopPropagation();
+      toggleZoom();
+    });
+    $('lightbox-stage').append(zoom);
+    content.addEventListener('load', placeZoomButton);
+    content.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      toggleZoom(e.clientX, e.clientY);
+    });
+  }
   $('lightbox-caption').textContent = a.caption ?? '';
   $('lightbox-save').href = attachmentUrl(m, index, a, { download: '1' });
   $('lightbox-save').download = saveName(m, a);
@@ -2813,7 +2843,141 @@ async function sendPhotoReply(text, sticker = null) {
   }
 }
 
+// --- photo zoom (decision F84) ------------------------------------------------
+// Off: the photo fits the viewer. On: scroll zooms around the pointer (1x
+// to 10x, a small photo's pixels too), drag moves it, double-click or the
+// magnifier (or Escape) goes back.
+let zoom = null;
+
+function zoomImage() {
+  return $('lightbox-stage').querySelector('img');
+}
+
+function placeZoomButton() {
+  const img = zoomImage();
+  const button = $('lightbox-stage').querySelector('.lightbox-zoom');
+  if (!img || !button) {
+    return;
+  }
+  button.replaceChildren(icon(zoom ? 'zoomOut' : 'zoom'));
+  button.title = zoom ? 'Back to fit' : 'Zoom (scroll to zoom, drag to move)';
+  const stage = $('lightbox-stage').getBoundingClientRect();
+  if (zoom) {
+    button.style.left = `${stage.width - button.offsetWidth - 8}px`;
+    button.style.top = '8px';
+    return;
+  }
+  const r = img.getBoundingClientRect();
+  const left = Math.min(
+    r.right - stage.left + 6,
+    stage.width - button.offsetWidth
+  );
+  const top = Math.max(0, r.top - stage.top - button.offsetHeight - 6);
+  button.style.left = `${left}px`;
+  button.style.top = `${top}px`;
+}
+
+function applyZoom() {
+  const img = zoomImage();
+  if (img && zoom) {
+    img.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+  }
+}
+
+// Keeps the photo point under (cx, cy) there while the scale changes.
+function zoomAt(cx, cy, scale) {
+  const next = Math.min(10, Math.max(1, scale));
+  const px = (cx - zoom.left - zoom.x) / zoom.scale;
+  const py = (cy - zoom.top - zoom.y) / zoom.scale;
+  zoom.scale = next;
+  zoom.x = cx - zoom.left - next * px;
+  zoom.y = cy - zoom.top - next * py;
+  applyZoom();
+}
+
+function toggleZoom(cx, cy) {
+  const img = zoomImage();
+  if (!img) {
+    return;
+  }
+  if (zoom) {
+    endZoom();
+    return;
+  }
+  const r = img.getBoundingClientRect();
+  zoom = { left: r.left, top: r.top, x: 0, y: 0, scale: 1, drag: null };
+  img.style.setProperty('--fit-width', `${r.width}px`);
+  img.style.setProperty('--fit-height', `${r.height}px`);
+  $('lightbox-stage').classList.add('zoomed');
+  img.style.transformOrigin = '0 0';
+  // A small photo first goes to its own size or twice the shown one.
+  const fit = r.width / (img.naturalWidth || r.width);
+  zoomAt(
+    cx ?? r.left + r.width / 2,
+    cy ?? r.top + r.height / 2,
+    Math.max(2, 1 / fit)
+  );
+  placeZoomButton();
+}
+
+function endZoom() {
+  if (!zoom) {
+    return;
+  }
+  zoom = null;
+  $('lightbox-stage').classList.remove('zoomed');
+  const img = zoomImage();
+  if (img) {
+    img.style.transform = '';
+    img.style.removeProperty('--fit-width');
+    img.style.removeProperty('--fit-height');
+  }
+  placeZoomButton();
+}
+
+$('lightbox-stage').addEventListener(
+  'wheel',
+  e => {
+    if (!zoom) {
+      return;
+    }
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, zoom.scale * Math.exp(-e.deltaY * 0.0015));
+  },
+  { passive: false }
+);
+$('lightbox-stage').addEventListener('pointerdown', e => {
+  if (!zoom || e.target.closest('.lightbox-zoom')) {
+    return;
+  }
+  e.preventDefault();
+  zoom.drag = { x: e.clientX - zoom.x, y: e.clientY - zoom.y, moved: false };
+  $('lightbox-stage').setPointerCapture(e.pointerId);
+});
+$('lightbox-stage').addEventListener('pointermove', e => {
+  if (!zoom?.drag) {
+    return;
+  }
+  zoom.x = e.clientX - zoom.drag.x;
+  zoom.y = e.clientY - zoom.drag.y;
+  zoom.drag.moved = true;
+  applyZoom();
+});
+$('lightbox-stage').addEventListener('pointerup', () => {
+  if (zoom?.drag) {
+    zoom.dragged = zoom.drag.moved;
+    zoom.drag = null;
+  }
+});
+window.addEventListener('resize', () => {
+  if (lightbox) {
+    endZoom();
+    placeZoomButton();
+  }
+});
+
 function closeLightbox() {
+  endZoom();
   lightbox = null;
   closePhotoReply();
   $('lightbox').hidden = true;
@@ -6849,6 +7013,13 @@ $('immich').addEventListener('click', e => {
 // Newest first. As Backchannel Android for now: every entry since the
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
+  [
+    '2026-12-29',
+    [
+      "Photo zoom: click the magnifier by a photo's corner (or double-click the photo), then scroll to zoom and drag to move. Escape or the magnifier goes back.",
+      "Note to Self's preview in the chat list no longer shows chat background sync text.",
+    ],
+  ],
   [
     '2026-12-29',
     [
@@ -14150,7 +14321,7 @@ document.addEventListener('keydown', e => {
 let swipeFrom = null;
 let swiped = false;
 $('lightbox-stage').addEventListener('pointerdown', e => {
-  swipeFrom = e.pointerType === 'mouse' ? null : e.clientX;
+  swipeFrom = e.pointerType === 'mouse' || zoom ? null : e.clientX;
   swiped = false;
 });
 $('lightbox-stage').addEventListener('pointerup', e => {
@@ -14164,6 +14335,10 @@ $('lightbox-stage').addEventListener('pointerup', e => {
 $('lightbox').addEventListener('click', e => {
   if (swiped) {
     swiped = false;
+    return;
+  }
+  // A click while zoomed (or the end of a drag) doesn't close the viewer.
+  if (zoom && e.target.closest('#lightbox-stage')) {
     return;
   }
   if (
@@ -14224,6 +14399,10 @@ document.addEventListener('keydown', e => {
     }
     if (lightbox && !$('lightbox-reply-form').hidden) {
       closePhotoReply();
+      return;
+    }
+    if (lightbox && zoom) {
+      endZoom();
       return;
     }
     if (lightbox) {

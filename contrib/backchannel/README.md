@@ -118,6 +118,8 @@ Backchannel does. Each new one is added here when it ships.
   Same format as Backchannel for Android.
 - **Jump to date and "Messages from…".** Open a chat at any day, or list
   one group member's messages with a text filter.
+- **Photo zoom.** A magnifier by the photo in the viewer: scroll to zoom
+  (up to 10x, small photos included), drag to move.
 - **Export a chat** as a web page with its photos (.zip) or as plain text,
   made in your browser.
 
