@@ -113,6 +113,13 @@ Backchannel does. Each new one is added here when it ships.
   styled text puts Unicode bold, italic and strikethrough letters on the
   clipboard, so the styles survive a paste into an SMS or anywhere else,
   and pasting such text into Backchannel turns it back into Signal's styles.
+- **Side chats.** Start a new group from one group message with some of
+  its members; its first message quotes the original and links back to it.
+  Same format as Backchannel for Android.
+- **Jump to date and "Messages from…".** Open a chat at any day, or list
+  one group member's messages with a text filter.
+- **Export a chat** as a web page with its photos (.zip) or as plain text,
+  made in your browser.
 
 ## Quick start
 

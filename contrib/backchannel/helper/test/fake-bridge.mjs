@@ -492,6 +492,60 @@ export class FakeBridge {
         this.#reply(session, id, {});
         return;
       }
+      // Decision F82.
+      case 'conversations.get': {
+        const conversation = this.conversations.find(
+          c => c.id === params.conversationId
+        );
+        if (!conversation) {
+          this.#error(session, id, 'NOT_FOUND');
+          return;
+        }
+        this.#reply(session, id, { conversation });
+        return;
+      }
+      case 'conversations.getSyncKeys': {
+        const ids = params.conversationIds ?? this.conversations.map(c => c.id);
+        const keys = {};
+        for (const cid of ids) {
+          const c = this.conversations.find(x => x.id === cid);
+          keys[cid] =
+            c?.type === 'group'
+              ? `group:${Buffer.from(cid).toString('base64')}`
+              : `aci:${Buffer.from(cid).toString('hex')}`;
+        }
+        this.#reply(session, id, {
+          keys,
+          ...(params.conversationIds ? { profileNames: {} } : {}),
+        });
+        return;
+      }
+      case 'messages.scan': {
+        const all = [...(this.messages.get(params.conversationId) ?? [])].sort(
+          (a, b) => b.sentAt - a.sentAt
+        );
+        this.scans = [...(this.scans ?? []), params];
+        let found = all.filter(
+          m =>
+            (params.sentAt === undefined || m.sentAt === params.sentAt) &&
+            (params.before === undefined ||
+              (m.receivedAt ?? m.sentAt) <= params.before) &&
+            (params.authorId === undefined ||
+              m.authorConversationId === params.authorId) &&
+            (!params.text ||
+              (m.body ?? '').toLowerCase().includes(params.text.toLowerCase()))
+        );
+        if (params.cursor) {
+          const at = all.findIndex(m => m.id === params.cursor);
+          found = found.filter(m => all.indexOf(m) > at);
+        }
+        const limit = params.limit ?? 50;
+        this.#reply(session, id, {
+          messages: found.slice(0, limit),
+          nextCursor: found.length > limit ? found[limit - 1].id : null,
+        });
+        return;
+      }
       case 'conversations.getMembers':
         this.#reply(session, id, {
           members: this.members.get(params.conversationId) ?? [],

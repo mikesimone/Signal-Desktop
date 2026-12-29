@@ -11,6 +11,7 @@ import type {
   ConversationDetailsDTO,
   ConversationsGetDetailsParamsType,
   ConversationsGetDetailsResultType,
+  ConversationsGetSyncKeysParamsType,
   ConversationsGetSyncKeysResultType,
   DetailsMemberDTO,
   GroupInviteDTO,
@@ -220,8 +221,26 @@ export function getSyncKeyFor(model: ConversationModel): string | null {
   return aci ? `aci:${aci.toLowerCase()}` : null;
 }
 
-export function getSyncKeys(): ServiceResultType {
+export function getSyncKeys({
+  conversationIds,
+}: ConversationsGetSyncKeysParamsType = {}): ServiceResultType {
   const keys: Record<string, string> = {};
+  if (conversationIds) {
+    const profileNames: Record<string, string> = {};
+    for (const id of conversationIds) {
+      const model = window.ConversationController.get(id);
+      const key = model ? getSyncKeyFor(model) : null;
+      if (model && key) {
+        keys[model.id] = key;
+        const name = model.getProfileName();
+        if (name) {
+          profileNames[model.id] = name;
+        }
+      }
+    }
+    const value: ConversationsGetSyncKeysResultType = { keys, profileNames };
+    return { ok: true, value };
+  }
   for (const model of window.ConversationController.getAll()) {
     if (!isListedConversation(model.format())) {
       continue;

@@ -1713,3 +1713,32 @@ WHY: Mike's ask of 2026-12-23 21:44 PT after F79.
 
 WHY: weekly parity routine, 2026-12-28; the gap list's last "partial" in
 the chat header.
+
+## F82. Side chats, chat export, jump to date, messages from one person
+
+From Backchannel Android 29 (Mike approved 2026-12-29; parity rule).
+
+- Bridge: `messages.scan` (messages.read) walks one chat back from the
+  newest message or a cursor, as the timeline pages (500 rows a query, at
+  most 20,000 a call), keeping messages by `authorId` (you: outgoing),
+  containing `text`, or arrived at or before `before`; `sentAt` finds a
+  message by its sent time (getMessagesBySentAt). Newest first, with a
+  cursor. `conversations.getSyncKeys` takes optional `conversationIds`
+  (any known chat, such as a group member) and then also returns their
+  profile names.
+- Side chats (helper sideChats.mjs), Android's MARKERS.md format: a new
+  group "<group>: <first 4 words>" (32 characters at most) with the
+  original's timer and the members you pick (author ticked first); its
+  first message is "Side chat from <group>\n<author's profile name>:
+  "<text, 300 at most>"\nbc-side:group:<std base64 id>:<sent ms>:<author
+  ACI>" plus U+2063 U+2063. The page hides the bc-side line and marker and
+  shows "Go to original message" (helper resolves the group by sync key and
+  the message by sent time).
+- Chat menu: "Jump to date…" (the first message of that day, or the closest
+  before), "Messages from…" in groups (members and You, text filter,
+  newest first, Look further back), "Export chat…" as a web page with its
+  photos in a .zip (images only; other files listed by name; store-only
+  ZIP built in the page) or plain text. All in the browser; nothing leaves
+  it.
+
+WHY: Android thread's parity handoff of 2026-12-29.

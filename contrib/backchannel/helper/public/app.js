@@ -805,6 +805,8 @@ $('conversations').addEventListener('dragend', () => {
 let composeStep = null;
 // While adding members: { conversationId, exclude: Set of member ids }.
 let addingTo = null;
+// While picking a side chat's members (decision F82): the group message.
+let sideChatFrom = null;
 let composeContacts = [];
 const groupMembers = new Map();
 let groupPhoto = null;
@@ -861,6 +863,7 @@ function closeNewChat() {
   const returnTo = addingTo?.conversationId;
   composeStep = null;
   addingTo = null;
+  sideChatFrom = null;
   $('new-chat').hidden = true;
   clearGroupPhoto();
   if (returnTo) {
@@ -883,6 +886,20 @@ async function openAddMembers(c, d) {
   await showComposeStep('add');
 }
 
+// Side chats (decision F82), as Backchannel Android: a new group made
+// from one group message, its author ticked first.
+async function openSideChat(m) {
+  if (!canCreateChats()) {
+    toast('Allow this page to start new chats in Signal to use this.');
+    return;
+  }
+  groupMembers.clear();
+  addingTo = null;
+  sideChatFrom = m;
+  $('new-chat').hidden = false;
+  await showComposeStep('side');
+}
+
 async function showComposeStep(step) {
   composeStep = step;
   const picking = step !== 'info';
@@ -891,7 +908,9 @@ async function showComposeStep(step) {
       ? 'New chat'
       : step === 'members' || step === 'add'
         ? 'Add members'
-        : 'Name this group';
+        : step === 'side'
+          ? 'Start side chat'
+          : 'Name this group';
   $('new-chat-back').hidden = step === 'chat' || step === 'add';
   $('new-chat-pick').hidden = !picking;
   $('new-group-info').hidden = picking;
@@ -902,13 +921,30 @@ async function showComposeStep(step) {
     $('new-chat-search').placeholder =
       step === 'chat' ? 'Name, username or number' : 'Search contacts';
     try {
-      const { contacts } = await api(
-        `api/contacts${step === 'chat' ? '' : '?forGroup=1'}`
-      );
-      composeContacts =
-        step === 'add'
-          ? contacts.filter(c => !addingTo.exclude.has(c.conversationId))
-          : contacts;
+      if (step === 'side') {
+        const members = await loadMembers(sideChatFrom.conversationId);
+        composeContacts = members.map(member => ({
+          conversationId: member.conversationId,
+          title: member.author.title,
+          avatarColor: member.author.avatarColor,
+          avatarVersion: member.author.avatarVersion,
+          noteToSelf: false,
+        }));
+        const author = composeContacts.find(
+          c => c.conversationId === sideChatFrom.authorConversationId
+        );
+        if (author) {
+          groupMembers.set(author.conversationId, author);
+        }
+      } else {
+        const { contacts } = await api(
+          `api/contacts${step === 'chat' ? '' : '?forGroup=1'}`
+        );
+        composeContacts =
+          step === 'add'
+            ? contacts.filter(c => !addingTo.exclude.has(c.conversationId))
+            : contacts;
+      }
     } catch (error) {
       toast(`Couldn't load contacts (${error.code ?? error.message}).`);
       composeContacts = [];
@@ -1004,7 +1040,10 @@ function renderComposeList() {
 
 function renderMemberChips() {
   const chips = $('new-chat-chips');
-  const picking = composeStep === 'members' || composeStep === 'add';
+  const picking =
+    composeStep === 'members' ||
+    composeStep === 'add' ||
+    composeStep === 'side';
   chips.hidden = !picking || groupMembers.size === 0;
   chips.replaceChildren(
     ...[...groupMembers.values()].map(contact => {
@@ -1028,6 +1067,9 @@ function renderMemberChips() {
     $('new-chat-next').disabled = false;
   } else if (composeStep === 'add') {
     $('new-chat-next').textContent = 'Add';
+    $('new-chat-next').disabled = count === 0;
+  } else if (composeStep === 'side') {
+    $('new-chat-next').textContent = 'Start';
     $('new-chat-next').disabled = count === 0;
   }
 }
@@ -1137,6 +1179,25 @@ async function findAndOpen(query) {
 }
 
 async function composeNext() {
+  if (composeStep === 'side') {
+    if (groupMembers.size === 0 || !sideChatFrom) {
+      return;
+    }
+    $('new-chat-next').disabled = true;
+    try {
+      const { conversation } = await api('api/sideChat', {
+        conversationId: sideChatFrom.conversationId,
+        messageId: sideChatFrom.id,
+        memberIds: [...groupMembers.keys()],
+      });
+      closeNewChat();
+      await showOpened(conversation);
+    } catch (error) {
+      toast(`Couldn't start the side chat (${error.code ?? error.message}).`);
+      $('new-chat-next').disabled = false;
+    }
+    return;
+  }
   if (composeStep === 'add') {
     if (groupMembers.size === 0) {
       return;
@@ -1582,6 +1643,25 @@ function findQuoted(quote) {
       (quote.authorConversationId === null ||
         m.authorConversationId === quote.authorConversationId)
   );
+}
+
+async function openSideChatOriginal(ref) {
+  let where;
+  try {
+    where = await api(`api/sideChat/original?${new URLSearchParams({ ref })}`);
+  } catch {
+    toast("The original group isn't in your chats.");
+    return;
+  }
+  if (where.messageId) {
+    await jumpToMessage({
+      conversationId: where.conversationId,
+      id: where.messageId,
+    });
+  } else {
+    await selectConversation(where.conversationId);
+    toast('The original message is no longer there.');
+  }
 }
 
 async function jumpToQuote(quote, m) {
@@ -3246,6 +3326,19 @@ function renderMessage(m, prev, next) {
       body.append(' …');
     }
     bubble.append(body);
+    if (m.sideChatRef) {
+      const back = el(
+        'button',
+        'link-button side-chat-back',
+        'Go to original message'
+      );
+      back.type = 'button';
+      back.addEventListener('click', e => {
+        e.stopPropagation();
+        openSideChatOriginal(m.sideChatRef);
+      });
+      bubble.append(back);
+    }
     const translated = translations.get(m.id);
     if (translated) {
       const box = el('div', 'translation');
@@ -3486,6 +3579,9 @@ const GROUP_BACKGROUND_MARKER = '\u2063\u2061';
 // Your own chat backgrounds from your other devices (decision F73), sent to
 // Note to Self; not shown either.
 const CHAT_BACKGROUND_MARKER = '\u2063\u2060';
+// A side chat's first message (decision F82): its last line points back
+// to the original group message and isn't shown.
+const SIDE_CHAT_MARKER = '\u2063\u2063';
 
 function isSilent(m) {
   return Boolean(m.body?.endsWith(SILENT_MARKER));
@@ -3493,6 +3589,20 @@ function isSilent(m) {
 
 function withoutMarkers(m) {
   const body = m.body ?? '';
+  if (body.endsWith(SIDE_CHAT_MARKER)) {
+    const text = body.slice(0, -2);
+    const cut = text.lastIndexOf('\nbc-side:');
+    return cut < 0
+      ? { ...m, body: text }
+      : {
+          ...m,
+          body: text.slice(0, cut),
+          sideChatRef: text.slice(cut + 1),
+          formatting: (m.formatting ?? []).filter(
+            f => f.start + f.length <= cut
+          ),
+        };
+  }
   return body.endsWith(SILENT_MARKER) || body.endsWith(AUTO_REPLY_MARKER)
     ? { ...m, body: body.slice(0, -2) }
     : m;
@@ -3795,6 +3905,12 @@ function openChatMenu(conversationId, anchor, page = null) {
       : 'Blur media until clicked',
     () => toggleChatBlur(c.id)
   );
+  // Backchannel Android's chat tools (decision F82).
+  add('clock', 'Jump to date…', () => openJumpToDate(c));
+  if (c.type === 'group') {
+    add('search', 'Messages from…', () => openMessagesFrom(c));
+  }
+  add('download', 'Export chat…', () => openExportChat(c));
   menu.replaceChildren(...items);
   placePopover(menu, anchor);
 }
@@ -6734,6 +6850,14 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-29',
+    [
+      'Side chats: right-click a group message and choose "Start side chat" to make a new group with some of its members. Its first message quotes the original, with "Go to original message".',
+      'Jump to date… and, in groups, Messages from… in the chat menu.',
+      'Export chat… in the chat menu saves a chat as a web page with photos (.zip) or plain text. It all stays on this computer.',
+    ],
+  ],
+  [
     '2026-12-28',
     [
       "View safety number: open a person's chat details to see your safety number with them, and mark them verified.",
@@ -8475,6 +8599,13 @@ function openMoreMenu(m, anchor) {
     conversations.get(selectedId)?.type === 'group'
   ) {
     add('reply', 'Reply privately', () => replyPrivately(m));
+  }
+  if (
+    canCreateChats() &&
+    (m.kind === 'text' || m.body) &&
+    conversations.get(selectedId)?.type === 'group'
+  ) {
+    add('forward', 'Start side chat', () => openSideChat(m));
   }
   if (canForward(m)) {
     add('forward', 'Forward', () => openForward(m));
@@ -13092,6 +13223,483 @@ function closeSafetyNumber() {
 $('safety-number-close').append(icon('close'));
 $('safety-number-close').addEventListener('click', closeSafetyNumber);
 
+// --- chat tools (decision F82) ---------------------------------------------
+// As Backchannel Android's ChatFilter and ChatExport: jump to a date, one
+// person's messages, and the whole chat saved to a file in this browser.
+
+let chatToolRun = 0;
+
+function openChatTool(title, ...children) {
+  chatToolRun += 1;
+  $('chat-tool-title').textContent = title;
+  $('chat-tool-body').replaceChildren(...children);
+  $('chat-tool').hidden = false;
+  return chatToolRun;
+}
+
+function closeChatTool() {
+  chatToolRun += 1;
+  $('chat-tool').hidden = true;
+}
+
+$('chat-tool-close').append(icon('close'));
+$('chat-tool-close').addEventListener('click', closeChatTool);
+$('chat-tool').addEventListener('click', e => {
+  if (e.target === $('chat-tool')) {
+    closeChatTool();
+  }
+});
+
+function scanMessages(conversationId, params) {
+  return api(
+    `api/messages/scan?${new URLSearchParams({
+      conversationId,
+      ...Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v != null && v !== '')
+      ),
+    })}`
+  );
+}
+
+function arrivedAt(m) {
+  return m.receivedAt ?? m.sentAt;
+}
+
+function localDateValue(ms) {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function openJumpToDate(c) {
+  const input = el('input', 'setting-input');
+  input.type = 'date';
+  input.max = localDateValue(Date.now());
+  input.value = input.max;
+  const go = el('button', 'setting-button primary', 'Go');
+  go.type = 'button';
+  const status = el('p', 'setting-note', '');
+  const run = openChatTool(
+    'Jump to date',
+    el(
+      'p',
+      'setting-note',
+      'Shows the chat from the first message of that day.'
+    ),
+    input,
+    status,
+    go
+  );
+  go.addEventListener('click', async () => {
+    if (!input.value) {
+      return;
+    }
+    const [y, mo, d] = input.value.split('-').map(Number);
+    const start = new Date(y, mo - 1, d).getTime();
+    const end = new Date(y, mo - 1, d + 1).getTime() - 1;
+    go.disabled = true;
+    status.textContent = 'Looking…';
+    try {
+      const { messages: found } = await scanMessages(c.id, {
+        before: end,
+        limit: 100,
+      });
+      if (run !== chatToolRun) {
+        return;
+      }
+      if (found.length === 0) {
+        status.textContent = 'No messages on or before that day.';
+        go.disabled = false;
+        return;
+      }
+      const sameDay = found.filter(m => arrivedAt(m) >= start);
+      const target = sameDay.at(-1) ?? found[0];
+      closeChatTool();
+      await jumpToMessage({ conversationId: c.id, id: target.id });
+      if (sameDay.length === 0) {
+        toast('No messages that day; this is the closest one before it.');
+      }
+    } catch (error) {
+      status.textContent = `Couldn't look (${error.code ?? error.message}).`;
+      go.disabled = false;
+    }
+  });
+}
+
+async function openMessagesFrom(c) {
+  const list = el('ul', 'chat-tool-list');
+  const run = openChatTool('Messages from…', list);
+  const members = await loadMembers(c.id);
+  if (run !== chatToolRun) {
+    return;
+  }
+  const people = [
+    ...members.map(member => ({
+      id: member.conversationId,
+      title: member.author.title,
+      chat: {
+        id: member.conversationId,
+        type: 'direct',
+        title: member.author.title,
+        avatarColor: member.author.avatarColor,
+        avatarVersion: member.author.avatarVersion,
+      },
+    })),
+  ].sort((a, b) => a.title.localeCompare(b.title));
+  const own = [...conversations.values()].find(x => x.noteToSelf);
+  if (own) {
+    people.unshift({ id: own.id, title: 'You', chat: own });
+  }
+  list.replaceChildren(
+    ...people.map(person => {
+      const li = el('li', 'clickable');
+      li.append(
+        conversationAvatar(person.chat, 32),
+        el('span', 'title', person.title)
+      );
+      li.addEventListener('click', () => showMessagesFrom(c, person));
+      return li;
+    })
+  );
+}
+
+function showMessagesFrom(c, person) {
+  const filter = el('input', 'setting-input');
+  filter.type = 'search';
+  filter.placeholder = 'Filter by text';
+  const list = el('ul', 'chat-tool-list');
+  const more = el('button', 'setting-button', 'Look further back');
+  more.type = 'button';
+  more.hidden = true;
+  const run = openChatTool(`Messages from ${person.title}`, filter, list, more);
+  let cursor = null;
+  let query = '';
+  let shown = 0;
+  const load = async (fresh = false) => {
+    if (fresh) {
+      cursor = null;
+      shown = 0;
+      list.replaceChildren(el('li', 'sub', 'Looking…'));
+    }
+    more.disabled = true;
+    const asked = query;
+    try {
+      const page = await scanMessages(c.id, {
+        authorId: person.id,
+        text: query,
+        cursor,
+        limit: 50,
+      });
+      if (run !== chatToolRun || asked !== query) {
+        return;
+      }
+      if (fresh) {
+        list.replaceChildren();
+      }
+      for (const m of page.messages.map(withoutMarkers)) {
+        const li = el('li', 'clickable');
+        li.append(
+          el('span', 'sub', fullTime(arrivedAt(m))),
+          el('span', 'title', summarize(m))
+        );
+        li.addEventListener('click', async () => {
+          closeChatTool();
+          await jumpToMessage({ conversationId: c.id, id: m.id });
+        });
+        list.append(li);
+        shown += 1;
+      }
+      cursor = page.nextCursor;
+      more.hidden = !cursor;
+      more.disabled = false;
+      if (shown === 0 && !cursor) {
+        list.replaceChildren(el('li', 'sub', 'No messages found.'));
+      } else if (shown === 0) {
+        list.replaceChildren(
+          el('li', 'sub', 'None in the latest messages yet.')
+        );
+      }
+    } catch (error) {
+      list.replaceChildren(
+        el('li', 'sub', `Couldn't look (${error.code ?? error.message}).`)
+      );
+    }
+  };
+  let timer = null;
+  filter.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      query = filter.value.trim();
+      load(true);
+    }, 300);
+  });
+  more.addEventListener('click', () => load());
+  load(true);
+  filter.focus();
+}
+
+// A ZIP file with no compression (photos are compressed already).
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function zipFiles(files) {
+  const encoder = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const now = new Date();
+  const time =
+    (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date =
+    ((now.getFullYear() - 1980) << 9) |
+    ((now.getMonth() + 1) << 5) |
+    now.getDate();
+  for (const { name, bytes } of files) {
+    const nameBytes = encoder.encode(name);
+    const crc = crc32(bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(10, time, true);
+    local.setUint16(12, date, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, bytes.length, true);
+    local.setUint32(22, bytes.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    parts.push(local, nameBytes, bytes);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true);
+    entry.setUint16(4, 20, true);
+    entry.setUint16(6, 20, true);
+    entry.setUint16(8, 0x0800, true);
+    entry.setUint16(12, time, true);
+    entry.setUint16(14, date, true);
+    entry.setUint32(16, crc, true);
+    entry.setUint32(20, bytes.length, true);
+    entry.setUint32(24, bytes.length, true);
+    entry.setUint16(28, nameBytes.length, true);
+    entry.setUint32(42, offset, true);
+    central.push(entry, nameBytes);
+    offset += 30 + nameBytes.length + bytes.length;
+  }
+  const size = central.reduce((n, p) => n + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}
+
+function escapeHtml(text) {
+  return String(text).replace(
+    /[&<>"']/g,
+    ch =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        ch
+      ]
+  );
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = el('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function exportFileStem(c) {
+  const name = displayTitle(c)
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '')
+    .trim();
+  return `${name || 'chat'} ${localDateValue(Date.now())}`;
+}
+
+function openExportChat(c) {
+  const html = el(
+    'button',
+    'setting-button primary',
+    'Web page with photos (.zip)'
+  );
+  html.type = 'button';
+  const text = el('button', 'setting-button', 'Plain text (.txt)');
+  text.type = 'button';
+  const status = el('p', 'setting-note', '');
+  const actions = el('div', 'details-actions');
+  actions.append(html, text);
+  const run = openChatTool(
+    `Export ${displayTitle(c)}`,
+    el(
+      'p',
+      'setting-note',
+      'Saves the whole chat to a file on this computer. Nothing is uploaded anywhere.'
+    ),
+    actions,
+    status
+  );
+  const start = async withPhotos => {
+    html.disabled = true;
+    text.disabled = true;
+    try {
+      const all = [];
+      let cursor = null;
+      do {
+        // oxlint-disable-next-line no-await-in-loop
+        const page = await scanMessages(c.id, { cursor, limit: 100 });
+        if (run !== chatToolRun) {
+          return;
+        }
+        all.push(...page.messages.map(withoutMarkers));
+        cursor = page.nextCursor;
+        status.textContent = `Read ${all.length} messages…`;
+      } while (cursor);
+      all.reverse();
+      const stem = exportFileStem(c);
+      if (!withPhotos) {
+        downloadBlob(
+          new Blob([chatAsText(c, all)], { type: 'text/plain;charset=utf-8' }),
+          `${stem}.txt`
+        );
+      } else {
+        const files = [];
+        const media = new Map();
+        let n = 0;
+        for (const m of all) {
+          for (const [index, a] of (m.attachments ?? []).entries()) {
+            if (!/^image\//.test(a.contentType ?? '')) {
+              continue;
+            }
+            n += 1;
+            status.textContent = `Saving photo ${n}…`;
+            try {
+              // oxlint-disable-next-line no-await-in-loop
+              const res = await fetch(attachmentUrl(m, index, a));
+              if (!res.ok) {
+                continue;
+              }
+              // oxlint-disable-next-line no-await-in-loop
+              const bytes = new Uint8Array(await res.arrayBuffer());
+              const name = `media/${n}-${saveName(m, a).replace(/[\\/]/g, '_')}`;
+              files.push({ name, bytes });
+              media.set(`${m.id}:${index}`, name);
+            } catch {
+              // Not downloaded in Signal; listed by name instead.
+            }
+            if (run !== chatToolRun) {
+              return;
+            }
+          }
+        }
+        files.unshift({
+          name: 'index.html',
+          bytes: new TextEncoder().encode(chatAsHtml(c, all, media)),
+        });
+        downloadBlob(zipFiles(files), `${stem}.zip`);
+      }
+      status.textContent = `Exported ${all.length} messages.`;
+    } catch (error) {
+      status.textContent = `Couldn't export (${error.code ?? error.message}).`;
+    }
+    html.disabled = false;
+    text.disabled = false;
+  };
+  html.addEventListener('click', () => start(true));
+  text.addEventListener('click', () => start(false));
+}
+
+function exportAuthor(m) {
+  return m.direction === 'outgoing' ? 'You' : (m.author?.title ?? 'Unknown');
+}
+
+function chatAsText(c, all) {
+  const lines = [`${displayTitle(c)}, exported ${fullTime(Date.now())}`, ''];
+  for (const m of all) {
+    const files = describeAttachments(m.attachments ?? []);
+    const body = summarize(m);
+    lines.push(
+      `[${fullTime(arrivedAt(m))}] ${exportAuthor(m)}: ${body}` +
+        (m.body && files.length ? ` [${files.join(', ')}]` : '')
+    );
+  }
+  return lines.join('\n') + '\n';
+}
+
+function chatAsHtml(c, all, media) {
+  const rows = [];
+  let day = null;
+  for (const m of all) {
+    const when = arrivedAt(m);
+    const thisDay = new Date(when).toDateString();
+    if (thisDay !== day) {
+      day = thisDay;
+      rows.push(
+        `<h2>${escapeHtml(new Date(when).toLocaleDateString([], { dateStyle: 'full' }))}</h2>`
+      );
+    }
+    const pics = (m.attachments ?? [])
+      .map((a, i) => media.get(`${m.id}:${i}`))
+      .filter(Boolean)
+      .map(
+        src =>
+          `<a href="${escapeHtml(src)}"><img src="${escapeHtml(src)}" alt=""></a>`
+      )
+      .join('');
+    const files = (m.attachments ?? [])
+      .filter((a, i) => !media.has(`${m.id}:${i}`))
+      .map(
+        a =>
+          `<div class="file">${escapeHtml(a.fileName ?? a.contentType ?? 'Attachment')}</div>`
+      )
+      .join('');
+    const text = m.body || m.kind !== 'text' ? summarize(m) : '';
+    rows.push(
+      `<div class="msg ${m.direction === 'outgoing' ? 'out' : 'in'}"><div class="who">${escapeHtml(exportAuthor(m))} <span>${escapeHtml(formatTime(when))}</span></div>${pics}${files}${text ? `<div class="text">${escapeHtml(text)}</div>` : ''}</div>`
+    );
+  }
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(displayTitle(c))}</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;padding:0 12px;background:#f6f6f6;color:#1b1b1b}
+h1{font-size:22px}h2{font-size:13px;color:#666;text-align:center;margin:24px 0 8px}
+.msg{background:#fff;border-radius:14px;padding:8px 12px;margin:6px 0;max-width:80%}
+.msg.out{background:#dbe5ff;margin-left:auto}
+.who{font-size:12px;font-weight:600;margin-bottom:2px}.who span{font-weight:400;color:#666}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
+img{max-width:100%;border-radius:8px;display:block;margin:4px 0}
+.file{font-size:13px;color:#444}
+</style></head><body>
+<h1>${escapeHtml(displayTitle(c))}</h1>
+<p>Exported ${escapeHtml(fullTime(Date.now()))} from Backchannel.</p>
+${rows.join('\n')}
+</body></html>
+`;
+}
+
 function closeMessageInfo() {
   $('message-info').hidden = true;
 }
@@ -13632,6 +14240,8 @@ document.addEventListener('keydown', e => {
       endSelect();
     } else if (!$('starred').hidden) {
       closeStarred();
+    } else if (!$('chat-tool').hidden) {
+      closeChatTool();
     } else if (!$('safety-number').hidden) {
       closeSafetyNumber();
     } else if (!$('block-chooser').hidden) {

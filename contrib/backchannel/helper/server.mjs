@@ -18,6 +18,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { SideChats } from './sideChats.mjs';
 
 import {
   MAX_CHAT_BACKGROUND_BYTES,
@@ -1215,6 +1216,50 @@ export function createWebServer({
         ...(remove ? { remove: true } : {}),
       });
       sendJson(res, 200, result);
+      return;
+    }
+    // Backchannel's in-chat filter (decision F82): "Messages from…" and
+    // "Jump to date".
+    if (req.method === 'GET' && route === 'api/messages/scan') {
+      const p = url.searchParams;
+      const num = name => (p.has(name) ? Number(p.get(name)) : undefined);
+      sendJson(
+        res,
+        200,
+        await bridge.call('messages.scan', {
+          conversationId: p.get('conversationId'),
+          ...(p.get('cursor') ? { cursor: p.get('cursor') } : {}),
+          ...(p.get('authorId') ? { authorId: p.get('authorId') } : {}),
+          ...(p.get('text') ? { text: p.get('text') } : {}),
+          ...(num('before') !== undefined ? { before: num('before') } : {}),
+          limit: Math.min(100, num('limit') ?? 50),
+        })
+      );
+      return;
+    }
+    // Side chats (decision F82).
+    if (req.method === 'POST' && route === 'api/sideChat') {
+      const { conversationId, messageId, memberIds } = await readJson(req);
+      sendJson(
+        res,
+        200,
+        await new SideChats(bridge).start({
+          conversationId,
+          messageId,
+          memberIds,
+        })
+      );
+      return;
+    }
+    if (req.method === 'GET' && route === 'api/sideChat/original') {
+      const where = await new SideChats(bridge).original(
+        url.searchParams.get('ref')
+      );
+      if (!where) {
+        sendJson(res, 404, { error: { code: 'NOT_FOUND' } });
+        return;
+      }
+      sendJson(res, 200, where);
       return;
     }
     if (req.method === 'GET' && route === 'api/members') {

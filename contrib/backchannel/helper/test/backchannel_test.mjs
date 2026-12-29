@@ -2756,3 +2756,36 @@ describe('Immich search words (F79)', () => {
     assert.deepEqual(searchWords('a glass of wine, wine'), ['glass', 'wine']);
   });
 });
+
+describe('Side chats (F82)', () => {
+  it("writes Android's side chat format", async () => {
+    const { sideChatName, sideChatBody, parseSideChatRef } =
+      await import('../sideChats.mjs');
+    assert.equal(
+      sideChatName('Family', 'Who is bringing the pie tonight?'),
+      'Family: Who is bringing the'
+    );
+    assert.equal(sideChatName('Family', ''), 'Family: side chat');
+    assert.ok(
+      sideChatName('A very long group name here', 'x y z w').length <= 32
+    );
+    const body = sideChatBody({
+      groupName: 'Family',
+      author: 'Ann',
+      text: 'Pie?\u2063\u2064',
+      groupKey: 'group:abc+/=',
+      sentAt: 1735000000000,
+      aci: 'a-b',
+    });
+    assert.equal(
+      body,
+      'Side chat from Family\nAnn: "Pie?"\nbc-side:group:abc+/=:1735000000000:a-b\u2063\u2063'
+    );
+    assert.deepEqual(
+      parseSideChatRef('bc-side:group:abc+/=:1735000000000:a-b'),
+      { groupKey: 'group:abc+/=', sentAt: 1735000000000, aci: 'a-b' }
+    );
+    assert.equal(parseSideChatRef('bc-side:group:abc=:17:').aci, null);
+    assert.equal(parseSideChatRef('nope'), null);
+  });
+});

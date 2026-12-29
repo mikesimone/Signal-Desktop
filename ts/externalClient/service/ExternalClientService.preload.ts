@@ -45,6 +45,7 @@ import { fetchLinkPreview } from './ExternalClientLinkPreviews.preload.ts';
 import { listMedia } from './ExternalClientMedia.preload.ts';
 import { readGifFile, searchGifs } from './ExternalClientGifs.preload.ts';
 import { searchMessages } from './ExternalClientSearch.preload.ts';
+import { scanMessages } from './ExternalClientScan.preload.ts';
 import { listChatFolders } from './ExternalClientChatFolders.preload.ts';
 import { syncContacts } from './ExternalClientContactSync.preload.ts';
 import { sendContact } from './ExternalClientContactCards.preload.ts';
@@ -532,7 +533,7 @@ async function dispatch(
         return notReady;
       }
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
-      return params.success ? getSyncKeys() : invalid;
+      return params.success ? getSyncKeys(params.data) : invalid;
     }
     case Method.ContactsList: {
       if (!window.ConversationController.isInitialFetchComplete()) {
@@ -573,6 +574,10 @@ async function dispatch(
     case Method.SafetyNumbersAccept: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
       return params.success ? acceptSafetyNumbers(params.data) : invalid;
+    }
+    case Method.MessagesScan: {
+      const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);
+      return params.success ? scanMessages(params.data) : invalid;
     }
     case Method.SafetyNumbersGet: {
       const params = safeParseUnknown(SERVICE_PARAM_SCHEMAS[method], rawParams);

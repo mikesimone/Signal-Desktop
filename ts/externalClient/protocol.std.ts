@@ -185,6 +185,7 @@ export const Method = {
   SafetyNumbersChanged: 'safetyNumbers.changed',
   SafetyNumbersAccept: 'safetyNumbers.accept',
   SafetyNumbersGet: 'safetyNumbers.get',
+  MessagesScan: 'messages.scan',
   SafetyNumbersSetVerified: 'safetyNumbers.setVerified',
   ContactsSync: 'contacts.sync',
   MessagesGetEditHistory: 'messages.getEditHistory',
@@ -252,6 +253,7 @@ export const SERVICE_METHOD_CAPABILITIES = {
   [Method.SafetyNumbersChanged]: Capability.ConversationsRead,
   [Method.SafetyNumbersAccept]: Capability.IdentityManage,
   [Method.SafetyNumbersGet]: Capability.ConversationsRead,
+  [Method.MessagesScan]: Capability.MessagesRead,
   [Method.SafetyNumbersSetVerified]: Capability.IdentityManage,
   [Method.ContactsSync]: Capability.SettingsManage,
   [Method.MessagesGetEditHistory]: Capability.MessagesRead,
@@ -1538,13 +1540,20 @@ export type ConversationsGetDetailsResultType = Readonly<{
 // lowercase>" for 1:1 chats, "group:<group id, standard base64>" for
 // groups. A deliberate exception to the no-internal-ids rule above, behind
 // contacts.read. Chats without an ACI have none.
-export const conversationsGetSyncKeysParamsSchema = z.object({}).strict();
+// Fork addition (decision F82): with `conversationIds`, the keys of just
+// those (listed or not, such as a group member), plus their profile names.
+export const conversationsGetSyncKeysParamsSchema = z
+  .object({
+    conversationIds: z.array(conversationIdSchema).max(100).optional(),
+  })
+  .strict();
 export type ConversationsGetSyncKeysParamsType = z.infer<
   typeof conversationsGetSyncKeysParamsSchema
 >;
 export type ConversationsGetSyncKeysResultType = Readonly<{
   // conversationId -> key, for listed chats.
   keys: Readonly<Record<string, string>>;
+  profileNames?: Readonly<Record<string, string>>;
 }>;
 
 // Fork addition: Signal's message search (decision F17), the same full-text
@@ -1666,6 +1675,26 @@ export const safetyNumbersAcceptParamsSchema = z
 export type SafetyNumbersAcceptParamsType = z.infer<
   typeof safetyNumbersAcceptParamsSchema
 >;
+
+// Fork addition (decision F82): Backchannel's in-chat filter ("Messages
+// from…", "Jump to date") and side chat links. Newest first; pass back
+// `nextCursor` to look further back.
+export const messagesScanParamsSchema = z
+  .object({
+    conversationId: conversationIdSchema,
+    cursor: messageIdSchema.optional(),
+    authorId: conversationIdSchema.optional(),
+    text: z.string().max(200).optional(),
+    before: z.number().int().min(0).optional(),
+    sentAt: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(LIMITS.maxMessagePage).optional(),
+  })
+  .strict();
+export type MessagesScanParamsType = z.infer<typeof messagesScanParamsSchema>;
+export type MessagesScanResultType = Readonly<{
+  messages: ReadonlyArray<MessageDTO>;
+  nextCursor: string | null;
+}>;
 
 // Fork addition (decision F81): Signal's "View safety number" screen for a
 // 1:1 chat. `get` gives the 60 digits in 12 blocks, the QR code's bytes
@@ -1919,6 +1948,7 @@ export const SERVICE_PARAM_SCHEMAS = {
   [Method.SafetyNumbersChanged]: safetyNumbersChangedParamsSchema,
   [Method.SafetyNumbersAccept]: safetyNumbersAcceptParamsSchema,
   [Method.SafetyNumbersGet]: safetyNumbersGetParamsSchema,
+  [Method.MessagesScan]: messagesScanParamsSchema,
   [Method.SafetyNumbersSetVerified]: safetyNumbersSetVerifiedParamsSchema,
   [Method.ContactsSync]: contactsSyncParamsSchema,
   [Method.MessagesGetEditHistory]: messagesGetEditHistoryParamsSchema,
