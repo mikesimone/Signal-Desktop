@@ -7014,6 +7014,12 @@ $('immich').addEventListener('click', e => {
 // beginning shows, and the ones since your last look are marked New.
 const WHATS_NEW = [
   [
+    '2026-12-31',
+    [
+      'Schedule a forward: in the Forward window, pick the chats and click "Schedule…" to send it later. It shows with your scheduled messages.',
+    ],
+  ],
+  [
     '2026-12-29',
     [
       "Photo zoom: click the magnifier by a photo's corner (or double-click the photo), then scroll to zoom and drag to move. Escape or the magnifier goes back.",
@@ -9616,8 +9622,45 @@ function localInputValue(ms) {
   );
 }
 
-function openSchedule(item = null) {
-  if (!item) {
+// Decision F85: the forward dialog's "Schedule…" uses the same times.
+let schedulingForward = false;
+
+function openForwardSchedule() {
+  if (!forwarding || forwarding.kind === 'poll' || forwardSelected.size === 0) {
+    return;
+  }
+  schedulingForward = true;
+  openSchedule(null, { forward: true });
+}
+
+async function scheduleForward(sendAt) {
+  const conversationIds = [...forwardSelected];
+  const edit = forwardEditPayload();
+  const list =
+    forwarding.kind === 'messages' ? forwarding.messages : [forwarding.message];
+  for (const m of list) {
+    // oxlint-disable-next-line no-await-in-loop
+    await api('api/scheduleForward', {
+      conversationIds,
+      sendAt,
+      messageId: m.id,
+      preview: summarize(withoutMarkers(m)).slice(0, 300),
+      ...(forwarding.kind === 'message' && edit ? { edit } : {}),
+      ...(forwarding.combine ? { combine: forwarding.combine } : {}),
+    });
+  }
+  closeForward();
+  endSelect();
+  toast(
+    `Forward scheduled for ${formatScheduleTime(sendAt)} to ${conversationIds.length} chat${conversationIds.length === 1 ? '' : 's'}.`
+  );
+}
+
+function openSchedule(item = null, { forward = false } = {}) {
+  if (!forward) {
+    schedulingForward = false;
+  }
+  if (!item && !forward) {
     if (editing) {
       return;
     }
@@ -9635,7 +9678,9 @@ function openSchedule(item = null) {
   rescheduling = item ? { id: item.id } : null;
   $('schedule-title').textContent = item
     ? 'Reschedule message'
-    : 'Schedule message';
+    : forward
+      ? 'Schedule forward'
+      : 'Schedule message';
   const silent = el(
     'button',
     'schedule-option',
@@ -9649,7 +9694,7 @@ function openSchedule(item = null) {
     sendCurrent({ silent: true });
   });
   $('schedule-options').replaceChildren(
-    ...(item ? [] : [silent]),
+    ...(item || forward ? [] : [silent]),
     ...schedulePresets().map(at => {
       const option = el('button', 'schedule-option', formatScheduleTime(at));
       option.type = 'button';
@@ -9673,6 +9718,7 @@ function openSchedule(item = null) {
 
 function closeSchedule() {
   rescheduling = null;
+  schedulingForward = false;
   $('schedule').hidden = true;
 }
 
@@ -9688,6 +9734,8 @@ async function pickScheduleTime(sendAt) {
     if (rescheduling) {
       await api('api/scheduled/update', { id: rescheduling.id, sendAt });
       toast(`Rescheduled for ${formatScheduleTime(sendAt)}`);
+    } else if (schedulingForward) {
+      await scheduleForward(sendAt);
     } else {
       await scheduleCurrent(sendAt);
     }
@@ -9773,6 +9821,10 @@ async function loadScheduled() {
 
 // The text as it will read: mentions by name.
 function scheduledText(item) {
+  if (item.forward) {
+    const text = item.forward.edit?.body ?? item.forward.preview ?? '';
+    return `Forward: ${text.replaceAll(MENTION_PLACEHOLDER, '@').trim() || 'message'}`;
+  }
   const at = new Map(item.mentions.map(m => [m.start, m.conversationId]));
   let text = '';
   for (let i = 0; i < item.body.length; i += 1) {
@@ -12496,6 +12548,8 @@ function renderForwardCount() {
   $('forward-count').textContent =
     n === 0 ? 'Pick chats' : `${n} chat${n === 1 ? '' : 's'} selected`;
   $('forward-send').disabled = n === 0 || forwardIsEmpty();
+  $('forward-schedule').hidden = forwarding?.kind === 'poll';
+  $('forward-schedule').disabled = $('forward-send').disabled;
   const verb = forwarding?.kind === 'poll' ? 'Send' : 'Forward';
   $('forward-send').textContent = n > 1 ? `${verb} to ${n} chats` : verb;
 }
@@ -12808,6 +12862,7 @@ $('forward-compose').addEventListener('keydown', e => {
   }
 });
 $('forward-send').addEventListener('click', sendForward);
+$('forward-schedule').addEventListener('click', openForwardSchedule);
 
 // --- select messages (decision F69) --------------------------------------------
 // As Signal's Select: pick messages, then forward or delete them. "Forward

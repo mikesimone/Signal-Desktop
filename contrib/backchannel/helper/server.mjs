@@ -608,6 +608,32 @@ export function createWebServer({
       sendJson(res, 200, { item });
       return;
     }
+    // Forward at a set time (decision F85): one scheduled item per chat.
+    if (req.method === 'POST' && route === 'api/scheduleForward') {
+      const { conversationIds, sendAt, messageId, edit, combine, preview } =
+        await readJson(req);
+      const known = new Set(store.snapshot().conversations.map(c => c.id));
+      if (
+        !Array.isArray(conversationIds) ||
+        conversationIds.length === 0 ||
+        conversationIds.length > 100 ||
+        !conversationIds.every(id => known.has(id))
+      ) {
+        sendJson(res, 404, { error: { code: 'NOT_FOUND' } });
+        return;
+      }
+      const items = conversationIds.map(conversationId =>
+        scheduled.add({
+          conversationId,
+          sendAt,
+          body: '',
+          files: [],
+          forward: { messageId, edit, combine, preview },
+        })
+      );
+      sendJson(res, 200, { items });
+      return;
+    }
     if (req.method === 'POST' && route === 'api/scheduled/update') {
       const { id, sendAt, body } = await readJson(req);
       const item = scheduled.update(id, { sendAt, body });

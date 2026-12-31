@@ -317,9 +317,36 @@ function clean(i) {
         typeof f.contentType === 'string' &&
         (f.fileName === null || typeof f.fileName === 'string')
     ) ||
-    (i.body.trim() === '' && files.length === 0)
+    (i.body.trim() === '' && files.length === 0 && !i.forward)
   ) {
     return null;
+  }
+  // A scheduled forward (decision F85): Signal's messages.forward at the
+  // time, with the dialog's edit; body and files stay empty.
+  let forward = null;
+  if (i.forward != null) {
+    const f = i.forward;
+    if (
+      typeof f !== 'object' ||
+      typeof f.messageId !== 'string' ||
+      f.messageId.length === 0 ||
+      f.messageId.length > 200 ||
+      (f.combine != null &&
+        !(
+          Array.isArray(f.combine) &&
+          f.combine.every(x => typeof x === 'string')
+        )) ||
+      (f.edit != null && typeof f.edit !== 'object') ||
+      JSON.stringify(f).length > 80 * 1024
+    ) {
+      return null;
+    }
+    forward = {
+      messageId: f.messageId,
+      edit: f.edit ?? null,
+      combine: f.combine ?? null,
+      preview: typeof f.preview === 'string' ? f.preview.slice(0, 300) : '',
+    };
   }
   return {
     id: i.id,
@@ -338,6 +365,7 @@ function clean(i) {
       contentType: f.contentType,
       fileName: f.fileName,
     })),
+    forward,
     failed: typeof i.failed === 'string' ? i.failed : null,
   };
 }

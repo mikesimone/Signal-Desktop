@@ -1771,3 +1771,16 @@ WHY: Android thread's parity handoff of 2026-12-29.
   (F71, F73) now give an empty preview; silent and auto-reply markers and
   a side chat's bc-side line (F82) are dropped from it. (Spotted by the
   coordinator in Mike's screenshot.)
+
+## F85. Schedule a forward
+
+- Mike, 2026-12-31 (Android FR "scheduled send on forwards", parity). The
+  Forward window gets "Schedule…" beside Forward, with the same times as
+  F29 (no "send silently" option). The helper keeps one scheduled item per
+  chat with `forward: {messageId, edit, combine, preview}` and empty body
+  and files; at the time it calls messages.forward for that chat with the
+  dialog's edit (text, @tags, which attachments) or "as one message"
+  list. Several messages forwarded one by one become one item each, sent
+  in order. A refused forward is marked failed (Not sent) like other
+  scheduled messages. The scheduled list shows "Forward: <text>". If the
+  original message is gone by then, the forward fails rather than sends.

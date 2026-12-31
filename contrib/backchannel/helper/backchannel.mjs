@@ -222,6 +222,22 @@ const bridge = new Bridge({
 // Scheduled messages (decision F29): sent through Signal when due.
 const scheduled = new ScheduledMessages(configDir, {
   async send(item) {
+    if (item.forward) {
+      const { results } = await bridge.call('messages.forward', {
+        messageId: item.forward.messageId,
+        conversationIds: [item.conversationId],
+        ...(item.forward.edit ? { edit: item.forward.edit } : {}),
+        ...(item.forward.combine ? { combine: item.forward.combine } : {}),
+      });
+      const result = results?.[0];
+      if (!result?.ok) {
+        throw Object.assign(new Error('forward refused'), {
+          code: 'PRECONDITION_FAILED',
+          reason: result?.reason ?? 'refused',
+        });
+      }
+      return;
+    }
     const attachmentUploadIds = [];
     for (const f of item.files) {
       // oxlint-disable-next-line no-await-in-loop

@@ -2789,3 +2789,38 @@ describe('Side chats (F82)', () => {
     assert.equal(parseSideChatRef('nope'), null);
   });
 });
+
+describe('Scheduled forwards (F85)', () => {
+  it('keeps a forward and sends it through send()', async () => {
+    const { ScheduledMessages } = await import('../scheduled.mjs');
+    const sent = [];
+    const s = new ScheduledMessages(null, {
+      send: async item => sent.push(item),
+    });
+    const item = s.add({
+      conversationId: 'c1',
+      sendAt: Date.now() - 1,
+      body: '',
+      files: [],
+      forward: {
+        messageId: 'm1',
+        edit: { body: 'hi', attachmentIndexes: [0] },
+        combine: ['m2'],
+        preview: 'hello',
+      },
+    });
+    assert.deepEqual(item.forward, {
+      messageId: 'm1',
+      edit: { body: 'hi', attachmentIndexes: [0] },
+      combine: ['m2'],
+      preview: 'hello',
+    });
+    assert.throws(() =>
+      s.add({ conversationId: 'c1', sendAt: 1, body: '', files: [] })
+    );
+    await s.run();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].forward.messageId, 'm1');
+    assert.equal(s.list().length, 0);
+  });
+});
